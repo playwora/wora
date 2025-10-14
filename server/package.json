@@ -1,0 +1,5 @@
+{
+  "name": "@wora/server",
+  "private": true,
+  "type": "module"
+}
