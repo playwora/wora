@@ -15,6 +15,10 @@
         }
       ]
     },
+    {
+      "identifier": "fs:scope",
+      "allow": [{ "path": "$APPDATA/**" }]
+    },
     "fs:default",
     "dialog:default"
   ]

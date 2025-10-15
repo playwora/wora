@@ -46,5 +46,5 @@ body {
 }
 
 .wora-ts {
-    @apply transition-all duration-700 ease-[cubic-bezier(0.65,0,0.35,1)];
+    @apply transition-all duration-500 ease-[cubic-bezier(0.65,0,0.35,1)];
 }

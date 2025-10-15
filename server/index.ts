@@ -3,7 +3,6 @@ import cors from "@fastify/cors";
 import { fastifyTRPCPlugin } from "@trpc/server/adapters/fastify";
 import { createContext } from "./context";
 import { appRouter } from "./router";
-import Database from "better-sqlite3";
 
 async function startServer() {
   const server = fastify({ maxParamLength: 5000 });
@@ -28,11 +27,6 @@ async function startServer() {
     port: 4555,
   });
   console.log("[sidecar] listening:", info);
-}
-
-function startDb() {
-  const db = new Database(".db/wora.db");
-  db.pragma("journal_mode = WAL");
 }
 
 async function main() {
