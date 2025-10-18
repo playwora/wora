@@ -1,3 +1,5 @@
+"use client";
+
 import Image from "next/image";
 
 export default function Home() {
@@ -15,12 +17,12 @@ export default function Home() {
                 className="rounded-lg"
                 unoptimized
               />
-              {/*<div className="absolute bottom-2 wora-ts right-0 mx-2 left-0 flex-col items-center justify-start px-3 py-2 w-fit bg-background rounded-2xl">
+              <div className="absolute bottom-2 wora-ts right-0 mx-2 left-0 flex-col items-center justify-start px-3 py-2 w-fit bg-background rounded-2xl">
                 <p className="text-foreground text-xs font-mono">♪ Starboy</p>
                 <p className="text-muted-foreground text-xs font-mono">
                   The Weeknd
                 </p>
-              </div>*/}
+              </div>
             </div>
           </div>
         ))}

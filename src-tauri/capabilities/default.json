@@ -5,21 +5,12 @@
   "windows": ["main"],
   "permissions": [
     "core:default",
-    {
-      "identifier": "shell:allow-spawn",
-      "allow": [
-        {
-          "name": "binaries/server",
-          "args": true,
-          "sidecar": true
-        }
-      ]
-    },
-    {
-      "identifier": "fs:scope",
-      "allow": [{ "path": "$APPDATA/**" }]
-    },
     "fs:default",
-    "dialog:default"
+    "dialog:default",
+    "sql:default",
+    "sql:allow-load",
+    "sql:allow-execute",
+    "sql:allow-close",
+    "sql:allow-select"
   ]
 }

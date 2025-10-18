@@ -124,40 +124,56 @@ const getGradientDirection = (position: string): string => {
   return directions[position] || "to bottom";
 };
 
-const debounce = <T extends (...a: any[]) => void>(fn: T, wait: number) => {
+const debounce = <T extends (...a: unknown[]) => void>(fn: T, wait: number) => {
   let t: ReturnType<typeof setTimeout>;
   return (...a: Parameters<T>) => {
     clearTimeout(t);
     t = setTimeout(() => fn(...a), wait);
   };
 };
+
 const useResponsiveDimension = (
   responsive: boolean | undefined,
   config: Partial<GradualBlurProps>,
-  key: keyof GradualBlurProps,
+  key: "height" | "width",
 ) => {
-  const [val, setVal] = useState<any>(config[key]);
+  const [val, setVal] = useState<string | undefined>(
+    config[key] as string | undefined,
+  );
+
   useEffect(() => {
     if (!responsive) return;
+
     const calc = () => {
       const w = window.innerWidth;
-      let v: any = config[key];
-      const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-      const k = cap(key as string);
-      if (w <= 480 && (config as any)["mobile" + k])
-        v = (config as any)["mobile" + k];
-      else if (w <= 768 && (config as any)["tablet" + k])
-        v = (config as any)["tablet" + k];
-      else if (w <= 1024 && (config as any)["desktop" + k])
-        v = (config as any)["desktop" + k];
+      let v = config[key] as string | undefined;
+
+      if (key === "height") {
+        const mobile = config.mobileHeight;
+        const tablet = config.tabletHeight;
+        const desktop = config.desktopHeight;
+        if (w <= 480 && mobile) v = mobile;
+        else if (w <= 768 && tablet) v = tablet;
+        else if (w <= 1024 && desktop) v = desktop;
+      } else {
+        const mobile = config.mobileWidth;
+        const tablet = config.tabletWidth;
+        const desktop = config.desktopWidth;
+        if (w <= 480 && mobile) v = mobile;
+        else if (w <= 768 && tablet) v = tablet;
+        else if (w <= 1024 && desktop) v = desktop;
+      }
+
       setVal(v);
     };
+
     const deb = debounce(calc, 100);
     calc();
     window.addEventListener("resize", deb);
     return () => window.removeEventListener("resize", deb);
   }, [responsive, config, key]);
-  return responsive ? val : (config as any)[key];
+
+  return responsive ? val : (config[key] as string | undefined);
 };
 
 const useIntersectionObserver = (
@@ -283,13 +299,15 @@ const GradualBlur: React.FC<GradualBlurProps> = (props) => {
     if (isVertical) {
       baseStyle.height = responsiveHeight;
       baseStyle.width = responsiveWidth || "100%";
-      baseStyle[config.position] = 0;
+      if (config.position === "top") baseStyle.top = 0;
+      else baseStyle.bottom = 0;
       baseStyle.left = 0;
       baseStyle.right = 0;
     } else if (isHorizontal) {
       baseStyle.width = responsiveWidth || responsiveHeight;
       baseStyle.height = "100%";
-      baseStyle[config.position] = 0;
+      if (config.position === "left") baseStyle.left = 0;
+      else baseStyle.right = 0;
       baseStyle.top = 0;
       baseStyle.bottom = 0;
     }
@@ -297,8 +315,7 @@ const GradualBlur: React.FC<GradualBlurProps> = (props) => {
     return baseStyle;
   }, [config, responsiveHeight, responsiveWidth, isVisible]);
 
-  const { hoverIntensity, animated, onAnimationComplete, duration } =
-    config as any;
+  const { hoverIntensity, animated, onAnimationComplete, duration } = config;
   useEffect(() => {
     if (isVisible && animated === "scroll" && onAnimationComplete) {
       const t = setTimeout(
@@ -325,10 +342,17 @@ const GradualBlur: React.FC<GradualBlurProps> = (props) => {
   );
 };
 
-const GradualBlurMemo = React.memo(GradualBlur);
+type GradualBlurComponent = React.MemoExoticComponent<
+  React.FC<GradualBlurProps>
+> & {
+  PRESETS: typeof PRESETS;
+  CURVE_FUNCTIONS: typeof CURVE_FUNCTIONS;
+};
+
+const GradualBlurMemo = React.memo(GradualBlur) as GradualBlurComponent;
 GradualBlurMemo.displayName = "GradualBlur";
-(GradualBlurMemo as any).PRESETS = PRESETS;
-(GradualBlurMemo as any).CURVE_FUNCTIONS = CURVE_FUNCTIONS;
+GradualBlurMemo.PRESETS = PRESETS;
+GradualBlurMemo.CURVE_FUNCTIONS = CURVE_FUNCTIONS;
 export default GradualBlurMemo;
 
 const injectStyles = () => {

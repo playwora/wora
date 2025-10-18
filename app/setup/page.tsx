@@ -14,12 +14,8 @@ import {
 import { useState } from "react";
 import { Loading03Icon } from "@hugeicons-pro/core-solid-rounded";
 import { open } from "@tauri-apps/plugin-dialog";
-import { trpc } from "@/lib/trpc";
-
-async function getMetadata(input: string) {
-  const metadata = await trpc.metadata.query(input);
-  console.log(metadata.message);
-}
+import { cn } from "@/lib/utils";
+import { log } from "@/components/app/logger";
 
 export default function Page() {
   const [isLoading, setIsLoading] = useState(false);
@@ -57,7 +53,7 @@ export default function Page() {
                 directory: false,
               });
               if (file) {
-                await getMetadata(file);
+                log(file, "info");
               }
               setIsLoading(false);
             }}
@@ -81,7 +77,7 @@ export default function Page() {
                 <div className="flex items-center gap-2">
                   <HugeiconsIcon
                     icon={isLoading ? Loading03Icon : FolderMusicIcon}
-                    className={`size-4 ${isLoading ? "animate-spin" : ""}`}
+                    className={cn("size-4", isLoading && "animate-spin")}
                   />
                 </div>
               </motion.span>

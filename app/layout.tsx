@@ -3,7 +3,8 @@
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { useEffect } from "react";
-import { Command } from "@tauri-apps/plugin-shell";
+import { createSchema, db } from "@/lib/db/proxy";
+import { log } from "@/components/app/logger";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -21,11 +22,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   useEffect(() => {
-    (async () => {
-      const cmd = Command.sidecar("binaries/server", ["initialize"]);
-      await cmd.spawn();
-      console.info("Wora → Connected to Sidecar");
-    })();
+    // check connection to db
+    db.run("SELECT 1")
+      .then(() => {
+        log("Database connection successful", "info");
+      })
+      .catch((error) => {
+        log(`Database connection failed: ${error}`, "error");
+      });
   }, []);
 
   return (
