@@ -50,7 +50,7 @@ export default function Page() {
               await new Promise((resolve) => setTimeout(resolve, 250));
               const file = await open({
                 multiple: false,
-                directory: false,
+                directory: true,
               });
               if (file) {
                 log(file, "info");

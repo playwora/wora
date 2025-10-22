@@ -5,13 +5,14 @@
   "scripts": {
     "dev": "next dev --turbopack",
     "build": "next build",
-    "build:server": "ts-node ./server/scripts/build.ts && pkg .build/server.cjs --targets node18-macos-arm64 --output .build/server && ts-node ./server/scripts/binary.ts",
+    "build:db": "bun drizzle-kit generate && bun run scripts/build-migrations.ts",
     "start": "next start",
     "lint": "next lint",
     "tauri": "tauri"
   },
   "dependencies": {
     "@hugeicons-pro/core-solid-rounded": "^1.1.0",
+    "@hugeicons-pro/core-solid-standard": "^1.2.1",
     "@hugeicons-pro/core-twotone-rounded": "^1.1.0",
     "@hugeicons/react": "^1.1.1",
     "@libsql/client": "^0.15.15",

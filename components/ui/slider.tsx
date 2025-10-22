@@ -31,7 +31,7 @@ function Slider({
         data-slot="slider-track"
         className={cn(
           "relative h-1.5 w-full grow origin-center overflow-hidden rounded-full bg-foreground/10",
-          "wora-ts !duration-500 will-change-transform",
+          "wora-ts !duration-300 will-change-transform",
           "group-hover/slider:scale-y-125 group-active/slider:scale-y-150",
         )}
       >

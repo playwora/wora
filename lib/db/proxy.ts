@@ -2,7 +2,6 @@ import { drizzle } from "drizzle-orm/sqlite-proxy";
 import Database, { QueryResult } from "@tauri-apps/plugin-sql";
 import * as schema from "./schema";
 import { log } from "@/components/app/logger";
-import { pushSQLiteSchema } from "drizzle-kit/api";
 
 /**
  * Represents the result of a SELECT query.
@@ -24,6 +23,7 @@ export async function getDb() {
 export const db = drizzle<typeof schema>(
   async (sql, params, method) => {
     const sqlite = await getDb();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let rows: any = [];
     let results = [];
 
@@ -42,6 +42,7 @@ export const db = drizzle<typeof schema>(
       return { rows: [] };
     }
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     rows = rows.map((row: any) => {
       return Object.values(row);
     });

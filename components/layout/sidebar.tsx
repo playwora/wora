@@ -24,6 +24,7 @@ import {
   Settings02Icon as Settings02SolidIcon,
 } from "@hugeicons-pro/core-solid-rounded";
 import Link from "next/link";
+import Image from "next/image";
 
 const pages = [
   {
@@ -80,7 +81,14 @@ function Sidebar() {
   const current = usePathname();
 
   return (
-    <div className="fixed w-24 h-full flex flex-col items-end gap-10 justify-center">
+    <div className="fixed min-w-24 h-full flex flex-col items-center gap-16 justify-center">
+      <Image
+        className="rounded-full"
+        src="/user.jpeg"
+        alt="Logo"
+        width={32}
+        height={32}
+      />
       <div className="w-full rounded-3xl py-8 flex flex-col gap-10 items-center backdrop-blur-sm">
         {pages.map((page) => (
           <Tooltip key={page.label}>
@@ -102,6 +110,13 @@ function Sidebar() {
           </Tooltip>
         ))}
       </div>
+      <Image
+        className="rounded-full"
+        src="/user.jpeg"
+        alt="Logo"
+        width={32}
+        height={32}
+      />
     </div>
   );
 }
