@@ -8,13 +8,10 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Backward02Icon,
   Forward02Icon,
-  PauseIcon,
   PlayIcon,
 } from "@hugeicons-pro/core-solid-standard";
 import {
   AiMicIcon,
-  ChartColumnIcon,
-  InformationCircleIcon,
   Menu03Icon,
   VolumeHighIcon,
 } from "@hugeicons-pro/core-twotone-rounded";
@@ -28,7 +25,7 @@ export default function RootLayout({
     <main className="font-sans relative w-full h-dvh">
       <ScrollArea className="relative w-full h-full">
         <Sidebar />
-        <div className="pl-20 pr-10">{children}</div>
+        {children}
       </ScrollArea>
       <div className="cursor-default border border-b-2 border-foreground/5 z-999 absolute bottom-10 justify-between backdrop-blur-lg left-0 p-3 flex gap-10 items-center right-0 mx-auto w-[47.5%] h-[70px] will-change-[filter,transform] transform-gpu rounded-3xl wora-ts bg-foreground/10">
         <div className="max-w-[25%] w-full flex items-center gap-3">

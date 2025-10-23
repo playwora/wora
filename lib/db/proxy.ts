@@ -27,14 +27,12 @@ export const db = drizzle<typeof schema>(
     let rows: any = [];
     let results = [];
 
-    // If the query is a SELECT, use the select method
     if (isSelectQuery(sql)) {
       rows = await sqlite.select(sql, params).catch((e) => {
         log(`SQL Error: ${e}`, "error");
         return [];
       });
     } else {
-      // Otherwise, use the execute method
       rows = await sqlite.execute(sql, params).catch((e) => {
         log(`SQL Error: ${e}`, "error");
         return [];
@@ -47,13 +45,11 @@ export const db = drizzle<typeof schema>(
       return Object.values(row);
     });
 
-    // If the method is "all", return all rows
     results = method === "all" ? rows : rows[0];
     await sqlite.close();
     return { rows: results };
   },
-  // Pass the schema to the drizzle instance
-  { schema: schema },
+  { schema: schema }
 );
 
 /**

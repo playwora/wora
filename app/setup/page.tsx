@@ -15,7 +15,7 @@ import { useState } from "react";
 import { Loading03Icon } from "@hugeicons-pro/core-solid-rounded";
 import { open } from "@tauri-apps/plugin-dialog";
 import { cn } from "@/lib/utils";
-import { log } from "@/components/app/logger";
+import { listFilesInDirectory } from "@/lib/scan";
 
 export default function Page() {
   const [isLoading, setIsLoading] = useState(false);
@@ -33,11 +33,7 @@ export default function Page() {
           />
         </div>
         <motion.div className="h-full w-full subpixel-antialiased relative mask-x-from-80%">
-          <Threads
-            amplitude={0.75}
-            distance={0}
-            enableMouseInteraction={true}
-          />
+          <Threads amplitude={0.5} distance={0} enableMouseInteraction={true} />
         </motion.div>
       </div>
       <div className="absolute flex flex-col gap-2 bottom-1/4 left-8">
@@ -53,7 +49,8 @@ export default function Page() {
                 directory: true,
               });
               if (file) {
-                log(file, "info");
+                const files = await listFilesInDirectory(file as string);
+                console.log(files);
               }
               setIsLoading(false);
             }}
@@ -92,7 +89,7 @@ export default function Page() {
         </div>
       </div>
       <div className="absolute w-64 flex items-center gap-4 bottom-6 left-8 text-xs opacity-50">
-        <span className="text-nowrap">Scanning Library</span>
+        <span className="text-nowrap">Synchronizing Library</span>
         <Slider />
       </div>
       <div className="absolute bottom-6 right-8 text-xs opacity-50">

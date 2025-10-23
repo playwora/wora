@@ -6,6 +6,10 @@
   "permissions": [
     "core:default",
     "fs:default",
+    {
+      "identifier": "fs:scope",
+      "allow": [{ "path": "**/*" }]
+    },
     "dialog:default",
     "sql:default",
     "sql:allow-load",

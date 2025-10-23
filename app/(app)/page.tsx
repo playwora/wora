@@ -4,8 +4,8 @@ import Image from "next/image";
 
 export default function Home() {
   return (
-    <div className="grid grid-cols-5 justify-items-start py-14 gap-10">
-      {Array(10)
+    <div className="grid grid-cols-5 w-fit mx-auto py-14 gap-10">
+      {Array(50)
         .fill(null)
         .map((_, index) => (
           <div key={index} className="overflow-hidden rounded-3xl">
