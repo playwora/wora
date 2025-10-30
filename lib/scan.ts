@@ -1,39 +1,40 @@
-import { readDir, type DirEntry } from "@tauri-apps/plugin-fs";
+import { readDir } from "@tauri-apps/plugin-fs";
+import { metadata } from "./metadata";
+import { db } from "./db/proxy";
+import { songs } from "./db/schema";
+import { commands } from "@/bindings";
 
-/**
- * Lists all files in the specified directory
- * @param directoryPath - The path to the directory to scan
- * @returns Promise<string[]> - Array of file paths
- */
-export async function listFilesInDirectory(
-  directoryPath: string
-): Promise<string[]> {
-  try {
-    const entries = await readDir(directoryPath);
-    const files: string[] = [];
+const AUDIO_EXTENSIONS = ["mp3", "wav", "ogg", "flac", "aac", "m4a"] as const;
+type AudioExtension = (typeof AUDIO_EXTENSIONS)[number];
 
-    function collectFiles(entries: DirEntry[], currentPath: string) {
-      for (const entry of entries) {
-        const fullPath = currentPath
-          ? `${currentPath}/${entry.name}`
-          : entry.name;
+const hasAudioExtension = (name: string): boolean => {
+  const ext = name.split(".").pop()?.toLowerCase() as
+    | AudioExtension
+    | undefined;
+  return !!ext && AUDIO_EXTENSIONS.includes(ext);
+};
 
-        if (entry.isDirectory) {
-          // It's a directory, recurse into it
-          collectFiles(entries, fullPath);
-        } else {
-          // It's a file
-          files.push(fullPath);
-        }
-      }
-    }
+export async function scan(dirPath: string): Promise<void> {
+  const files: string[] = [];
 
-    console.log(entries);
+  const traverse = async (path: string): Promise<void> => {
+    const entries = await readDir(path);
+    await Promise.all(
+      entries.map(async (entry) => {
+        const fullPath = `${path}/${entry.name}`;
+        if (entry.isDirectory) return traverse(fullPath);
+        if (hasAudioExtension(entry.name)) files.push(fullPath);
+      }),
+    );
+  };
 
-    collectFiles(entries, directoryPath);
-    return files;
-  } catch (error) {
-    console.error(`Error reading directory ${directoryPath}:`, error);
-    throw error;
+  await traverse(dirPath);
+
+  if (files.length === 0) {
+    console.log("no audio files found");
+    return;
   }
+
+  const datad = await commands.read(files);
+  console.log(datad);
 }

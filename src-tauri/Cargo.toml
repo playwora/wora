@@ -1,8 +1,8 @@
 [package]
 name = "wora"
 version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
+description = "A cross-platform lossless audio player built with Tauri and Next.js 🎧"
+authors = ["Aaryan Kapoor"]
 license = ""
 repository = ""
 edition = "2021"
@@ -23,7 +23,10 @@ serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
 tauri = { version = "2.7.0", features = ["macos-private-api"] }
 tauri-plugin-log = "2"
-tauri-plugin-shell = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-sql = { version = "2", features = ["sqlite"] }
+lofty = "0.22.2"
+specta = "=2.0.0-rc.22"
+specta-typescript = "0.0.9"
+tauri-specta = { version = "=2.0.0-rc.21", features = ["derive", "typescript"] }

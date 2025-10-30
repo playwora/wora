@@ -1,36 +1,37 @@
-import { getDb } from "./proxy";
+import { db } from "./proxy";
 import { migrations } from "./migrations.gen";
-import { log } from "@/components/app/logger";
+import { log } from "@/lib/logger";
+import { eq, sql } from "drizzle-orm";
+import { integer, sqliteTable as table, text } from "drizzle-orm/sqlite-core";
+
+export const dm = table("__drizzle_migrations", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  hash: text("hash").notNull().unique(),
+  createdAt: integer("created_at").notNull(),
+});
 
 export async function migrate() {
-  const sqlite = await getDb();
-
-  const migrationTableCreate = /*sql*/ `
-    CREATE TABLE IF NOT EXISTS "__drizzle_migrations" (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      hash text NOT NULL UNIQUE,
-      created_at numeric
-    )
-  `;
-
-  await sqlite.execute(migrationTableCreate, []);
+  await db.run(sql`
+      CREATE TABLE IF NOT EXISTS "__drizzle_migrations" (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        hash text NOT NULL UNIQUE,
+        created_at numeric
+      )
+    `);
 
   for (const migration of migrations) {
-    const dbMigrations = (await sqlite.select(
-      /*sql*/ `SELECT id, hash, created_at FROM "__drizzle_migrations" ORDER BY created_at DESC`,
-    )) as unknown as { id: number; hash: string; created_at: number }[];
+    const existing = await db
+      .select()
+      .from(dm)
+      .where(eq(dm.hash, migration.name));
 
-    const hasBeenRun = dbMigrations.find((m) => m?.hash === migration.name);
-
-    if (!hasBeenRun) {
-      await sqlite.execute(migration.sql, []);
-      await sqlite.execute(
-        /*sql*/ `INSERT INTO "__drizzle_migrations" (hash, created_at) VALUES ($1, $2)`,
-        [migration.name, Date.now()],
-      );
+    if (existing.length === 0) {
+      await db.run(sql.raw(migration.sql));
+      await db
+        .insert(dm)
+        .values({ hash: migration.name, createdAt: Date.now() });
     }
   }
 
-  log("Migrations complete", "info");
-  await sqlite.close();
+  log("Migrations completed", "info");
 }

@@ -81,7 +81,7 @@ function Sidebar() {
   const current = usePathname();
 
   return (
-    <div className="fixed min-w-24 h-full flex flex-col items-center gap-16 justify-center">
+    <div className="min-w-24 h-full flex flex-col items-center gap-16 justify-center">
       <Image
         className="rounded-full"
         src="/user.jpeg"

@@ -42,3 +42,6 @@ next-env.d.ts
 
 # node.js
 .build
+
+# rust
+target/

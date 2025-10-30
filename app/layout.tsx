@@ -4,7 +4,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { useEffect } from "react";
 import { db } from "@/lib/db/proxy";
-import { log } from "@/components/app/logger";
+import { log } from "@/lib/logger";
 import { migrate } from "@/lib/db/migrate";
 
 const geistSans = Geist({
@@ -23,16 +23,16 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   useEffect(() => {
-    // check connection to db
     db.run("SELECT 1")
       .then(async () => {
         log("Database connection successful", "info");
-        log("Migrating Schema", "info");
         await migrate();
       })
       .catch((error) => {
         log(`Database connection failed: ${error}`, "error");
       });
+
+    new Audio("/startup.mp3").play();
   }, []);
 
   return (

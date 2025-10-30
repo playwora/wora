@@ -15,7 +15,7 @@ import { useState } from "react";
 import { Loading03Icon } from "@hugeicons-pro/core-solid-rounded";
 import { open } from "@tauri-apps/plugin-dialog";
 import { cn } from "@/lib/utils";
-import { listFilesInDirectory } from "@/lib/scan";
+import { scan } from "@/lib/scan";
 
 export default function Page() {
   const [isLoading, setIsLoading] = useState(false);
@@ -42,16 +42,12 @@ export default function Page() {
             disabled={isLoading}
             onClick={async () => {
               setIsLoading(true);
-              // simulate delay to avoid tauri lagging issue
-              await new Promise((resolve) => setTimeout(resolve, 250));
-              const file = await open({
+              const folder = await open({
+                title: "Select Library Folder",
                 multiple: false,
                 directory: true,
               });
-              if (file) {
-                const files = await listFilesInDirectory(file as string);
-                console.log(files);
-              }
+              if (folder) await scan(folder as string);
               setIsLoading(false);
             }}
           >

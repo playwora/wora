@@ -22,12 +22,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <main className="font-sans relative w-full h-dvh">
-      <ScrollArea className="relative w-full h-full">
-        <Sidebar />
-        {children}
-      </ScrollArea>
-      <div className="cursor-default border border-b-2 border-foreground/5 z-999 absolute bottom-10 justify-between backdrop-blur-lg left-0 p-3 flex gap-10 items-center right-0 mx-auto w-[47.5%] h-[70px] will-change-[filter,transform] transform-gpu rounded-3xl wora-ts bg-foreground/10">
+    <main className="flex font-sans relative w-full h-dvh">
+      <Sidebar />
+      <ScrollArea className="relative w-full h-full">{children}</ScrollArea>
+      <div className="cursor-default border border-b-2 border-foreground/5 z-999 absolute bottom-10 justify-between backdrop-blur-lg left-0 p-3 flex gap-10 items-center right-0 mx-auto w-[45%] h-[70px] will-change-[filter,transform] transform-gpu rounded-3xl wora-ts bg-foreground/10">
         <div className="max-w-[25%] w-full flex items-center gap-3">
           <div className="cursor-pointer relative aspect-square size-12 wora-ts hover:scale-200 hover:origin-bottom-right">
             <Image
@@ -45,7 +43,7 @@ export default function RootLayout({
           </div>
         </div>
         <div className="relative w-full px-2 flex flex-col items-center h-full gap-1.5 wora-ts justify-end py-0.5">
-          <div className="absolute [&>svg]:hover:text-foreground -top-0.25 [&>svg]:duration-200 [&>svg]:will-change-auto [&>svg]:cursor-pointer gap-6 origin-bottom wora-ts flex items-center justify-center">
+          <div className="absolute [&>svg]:hover:text-foreground -top-px [&>svg]:duration-200 [&>svg]:will-change-auto [&>svg]:cursor-pointer gap-6 origin-bottom wora-ts flex items-center justify-center">
             <HugeiconsIcon icon={Backward02Icon} size={20} />
             <HugeiconsIcon icon={PlayIcon} size={24} />
             <HugeiconsIcon icon={Forward02Icon} size={20} />
