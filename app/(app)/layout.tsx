@@ -25,7 +25,7 @@ export default function RootLayout({
     <main className="flex font-sans relative w-full h-dvh">
       <Sidebar />
       <ScrollArea className="relative w-full h-full">{children}</ScrollArea>
-      <div className="cursor-default border border-b-2 border-foreground/5 z-999 absolute bottom-10 justify-between backdrop-blur-lg left-0 p-3 flex gap-10 items-center right-0 mx-auto w-[45%] h-[70px] will-change-[filter,transform] transform-gpu rounded-3xl wora-ts bg-foreground/10">
+      <div className="cursor-default border border-b-2 border-foreground/5 z-999 absolute bottom-10 justify-between backdrop-blur-md left-0 p-3 flex gap-10 items-center right-0 mx-auto w-[45%] h-[70px] will-change-[filter,transform] transform-gpu rounded-3xl wora-ts bg-foreground/10">
         <div className="max-w-[25%] w-full flex items-center gap-3">
           <div className="cursor-pointer relative aspect-square size-12 wora-ts hover:scale-200 hover:origin-bottom-right">
             <Image

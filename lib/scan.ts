@@ -24,7 +24,7 @@ export async function scan(dirPath: string): Promise<void> {
         const fullPath = `${path}/${entry.name}`;
         if (entry.isDirectory) return traverse(fullPath);
         if (hasAudioExtension(entry.name)) files.push(fullPath);
-      }),
+      })
     );
   };
 
@@ -35,6 +35,19 @@ export async function scan(dirPath: string): Promise<void> {
     return;
   }
 
-  const datad = await commands.read(files);
-  console.log(datad);
+  const metadata = await commands.read(files);
+  if (metadata.status === "ok") {
+    await db.delete(songs);
+    await db.insert(songs).values(
+      metadata.data.map((m) => ({
+        path: m.path,
+        name: m.tags[0].title,
+        artist: m.tags[0].artist,
+        duration: m.duration,
+        lossless: false,
+      }))
+    );
+  } else {
+    console.error(metadata.error);
+  }
 }

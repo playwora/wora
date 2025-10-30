@@ -13,10 +13,10 @@ export default function Home() {
             <div key={index} className="">
               <div className="cursor-pointer relative aspect-square size-56">
                 <Image
-                  src="/albums/otonoke.jpeg"
+                  src="/albums/cover.jpeg"
                   alt="scroll-indicator"
                   fill
-                  className="rounded-lg"
+                  className="rounded-3xl"
                   unoptimized
                 />
                 <div className="absolute bottom-2 wora-ts right-0 mx-2 left-0 flex-col items-center justify-start px-3 py-2 w-fit bg-background/0 backdrop-blur-lg border border-foreground/5 border-b-2 rounded-2xl">
