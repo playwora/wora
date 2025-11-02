@@ -3,15 +3,26 @@ use lofty::{
     prelude::ItemKey,
     probe::Probe,
 };
+use rodio::{Decoder, OutputStreamBuilder, Sink};
 use serde::Serialize;
 use specta::specta;
 use specta::Type;
 use specta_typescript::Typescript;
-use tauri::command;
+use std::{
+    fs::File,
+    path::Path,
+    sync::{
+        mpsc::{channel, Sender},
+        Arc, Mutex,
+    },
+    thread,
+    time::Duration,
+};
+use tauri::{command, State};
 use tauri_specta::{collect_commands, Builder};
 
 #[derive(Debug, Serialize, Type)]
-pub struct Tag {
+pub struct MusicTags {
     pub title: String,
     pub artist: String,
     pub album: String,
@@ -19,69 +30,255 @@ pub struct Tag {
 }
 
 #[derive(Debug, Serialize, Type)]
-pub struct TrackMetadata {
+pub struct FileTags {
     pub path: String,
     pub duration: f64,
-    pub tags: Vec<Tag>,
+    pub bit_depth: u8,
+    pub sample_rate: u32,
 }
 
-async fn metadata(paths: Vec<String>) -> Result<Vec<TrackMetadata>, String> {
-    let mut out = vec![];
-    for p in paths {
-        match Probe::open(&p).and_then(|p| p.read()) {
-            Ok(tagged) => {
-                let properties = tagged.properties();
-                let tags_vec: Vec<Tag> = tagged
-                    .tags()
-                    .iter()
-                    .map(|t| Tag {
-                        title: t
-                            .get_string(&ItemKey::TrackTitle)
-                            .unwrap_or_default()
-                            .to_string(),
-                        artist: t
-                            .get_string(&ItemKey::TrackArtist)
-                            .unwrap_or_default()
-                            .to_string(),
-                        album: t
-                            .get_string(&ItemKey::AlbumTitle)
-                            .unwrap_or_default()
-                            .to_string(),
-                        year: t
-                            .get_string(&ItemKey::Year)
-                            .unwrap_or_default()
-                            .parse::<u32>()
-                            .unwrap_or(0),
-                    })
-                    .collect();
+#[derive(Debug, Serialize, Type)]
+pub struct TrackMetadata {
+    pub file: Vec<FileTags>,
+    pub tags: Vec<MusicTags>,
+}
 
-                out.push(TrackMetadata {
-                    path: p,
-                    duration: properties.duration().as_secs_f64(),
-                    tags: tags_vec,
-                });
-            }
-            Err(e) => {
-                // Option A: skip and continue, collect error info inside the type:
-                // out.push(TrackMetadata { path: p, duration: 0.0, tags: vec![], error: Some(e.to_string()) });
+const AUDIO_PATH: &str = "/Volumes/Aaryan's USB/FLACs/Chak De! India/01 Chak De India.flac";
 
-                // Option B: return Err for whole function (choose what fits your app)
-                return Err(format!("failed to read {}: {}", p, e));
+enum PlayerCommand {
+    Play,
+    Pause,
+    Seek(f64),
+    Position(Sender<f64>),
+}
+
+struct PlayerHandle {
+    tx: Sender<PlayerCommand>,
+}
+
+impl PlayerHandle {
+    fn new() -> Result<Self, String> {
+        let (tx, rx) = channel::<PlayerCommand>();
+
+        thread::spawn(move || {
+            let stream_handle = match OutputStreamBuilder::open_default_stream() {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("Failed to open audio stream: {}", e);
+                    return;
+                }
+            };
+
+            let sink = Sink::connect_new(&stream_handle.mixer());
+
+            let path = Path::new(AUDIO_PATH);
+            if !path.exists() {
+                eprintln!("Audio file not found: {}", AUDIO_PATH);
+                return;
             }
+
+            let file = match File::open(path) {
+                Ok(f) => f,
+                Err(e) => {
+                    eprintln!("Failed to open file: {}", e);
+                    return;
+                }
+            };
+
+            let decoder = match Decoder::try_from(file) {
+                Ok(d) => d,
+                Err(e) => {
+                    eprintln!("Failed to decode audio: {}", e);
+                    return;
+                }
+            };
+
+            sink.append(decoder);
+
+            // Keep stream alive and process commands
+            while let Ok(cmd) = rx.recv() {
+                match cmd {
+                    PlayerCommand::Play => sink.play(),
+                    PlayerCommand::Pause => sink.pause(),
+                    PlayerCommand::Position(reply_tx) => {
+                        let _ = reply_tx.send(sink.get_pos().as_secs_f64());
+                    }
+                    PlayerCommand::Seek(seek_time) => {
+                        let duration = Duration::from_secs_f64(seek_time);
+                        if let Err(e) = sink.try_seek(duration) {
+                            eprintln!("Seek failed: {}", e);
+                        }
+                    }
+                }
+            }
+
+            // Keep stream alive until thread ends
+            drop(stream_handle);
+        });
+
+        Ok(Self { tx })
+    }
+
+    fn play(&self) -> Result<(), String> {
+        self.tx
+            .send(PlayerCommand::Play)
+            .map_err(|e| format!("Failed to send play command: {}", e))
+    }
+
+    fn pause(&self) -> Result<(), String> {
+        self.tx
+            .send(PlayerCommand::Pause)
+            .map_err(|e| format!("Failed to send pause command: {}", e))
+    }
+
+    fn seek(&self, seek_time: f64) -> Result<(), String> {
+        self.tx
+            .send(PlayerCommand::Seek(seek_time))
+            .map_err(|e| format!("Failed to send seek command: {}", e))
+    }
+
+    fn position(&self) -> Result<f64, String> {
+        let (tx, rx) = channel::<f64>();
+        self.tx
+            .send(PlayerCommand::Position(tx))
+            .map_err(|e| format!("Failed to send position command: {}", e))?;
+        rx.recv()
+            .map_err(|e| format!("Failed to receive position: {}", e))
+    }
+}
+
+type PlayerState = Arc<Mutex<Option<PlayerHandle>>>;
+
+#[command]
+#[specta]
+async fn play(player_state: State<'_, PlayerState>) -> Result<TrackMetadata, String> {
+    {
+        let mut player_guard = player_state
+            .lock()
+            .map_err(|e| format!("Lock error: {}", e))?;
+
+        if player_guard.is_none() {
+            *player_guard = Some(PlayerHandle::new()?);
+        }
+
+        if let Some(player) = player_guard.as_ref() {
+            player.play()?;
+        } else {
+            return Err("Failed to initialize player".into());
         }
     }
-    Ok(out)
+
+    Ok(metadata(AUDIO_PATH.to_string()).await?)
+}
+
+#[command]
+#[specta]
+fn pause(player_state: State<'_, PlayerState>) -> Result<String, String> {
+    let player_guard = player_state
+        .lock()
+        .map_err(|e| format!("Lock error: {}", e))?;
+
+    if let Some(player) = player_guard.as_ref() {
+        player.pause()?;
+        Ok("paused".into())
+    } else {
+        Err("Player not initialized".into())
+    }
+}
+
+#[command]
+#[specta]
+fn seek(player_state: State<'_, PlayerState>, seek_time: f64) -> Result<String, String> {
+    let player_guard = player_state
+        .lock()
+        .map_err(|e| format!("Lock error: {}", e))?;
+
+    if let Some(player) = player_guard.as_ref() {
+        player.seek(seek_time)?;
+        Ok("seeked".into())
+    } else {
+        Err("Player not initialized".into())
+    }
+}
+
+#[command]
+#[specta]
+fn position(player_state: State<'_, PlayerState>) -> Result<f64, String> {
+    let player_guard = player_state
+        .lock()
+        .map_err(|e| format!("Lock error: {}", e))?;
+
+    if let Some(player) = player_guard.as_ref() {
+        Ok(player.position()?)
+    } else {
+        Err("Player not initialized".into())
+    }
+}
+
+#[command]
+#[specta]
+async fn metadata(path: String) -> Result<TrackMetadata, String> {
+    match Probe::open(&path).and_then(|p| p.read()) {
+        Ok(tagged) => {
+            let properties = tagged.properties();
+            let tags_vec: Vec<MusicTags> = tagged
+                .tags()
+                .iter()
+                .map(|t| MusicTags {
+                    title: t
+                        .get_string(&ItemKey::TrackTitle)
+                        .unwrap_or_default()
+                        .to_string(),
+                    artist: t
+                        .get_string(&ItemKey::TrackArtist)
+                        .unwrap_or_default()
+                        .to_string(),
+                    album: t
+                        .get_string(&ItemKey::AlbumTitle)
+                        .unwrap_or_default()
+                        .to_string(),
+                    year: t
+                        .get_string(&ItemKey::Year)
+                        .unwrap_or_default()
+                        .parse::<u32>()
+                        .unwrap_or_default(),
+                })
+                .collect();
+
+            let file_vec = vec![FileTags {
+                path: path.clone(),
+                duration: properties.duration().as_secs_f64(),
+                sample_rate: properties.sample_rate().unwrap_or_default(),
+                bit_depth: properties.bit_depth().unwrap_or_default(),
+            }];
+
+            Ok(TrackMetadata {
+                tags: tags_vec,
+                file: file_vec,
+            })
+        }
+        Err(e) => Err(format!("failed to read {}: {}", path, e)),
+    }
 }
 
 #[command]
 #[specta]
 async fn read(paths: Vec<String>) -> Result<Vec<TrackMetadata>, String> {
-    metadata(paths).await
+    let mut out = Vec::with_capacity(paths.len());
+    for p in paths {
+        match metadata(p).await {
+            Ok(m) => out.push(m),
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(out)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = Builder::<tauri::Wry>::new().commands(collect_commands![read]);
+    let builder = Builder::<tauri::Wry>::new().commands(collect_commands![
+        read, play, pause, metadata, seek, position
+    ]);
 
     builder
         .export(Typescript::default(), "../bindings.ts")
@@ -91,7 +288,10 @@ pub fn run() {
         .plugin(tauri_plugin_sql::Builder::new().build())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![read])
+        .manage(PlayerState::default())
+        .invoke_handler(tauri::generate_handler![
+            read, play, pause, metadata, seek, position
+        ])
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(

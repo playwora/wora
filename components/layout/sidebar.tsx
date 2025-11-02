@@ -13,7 +13,7 @@ import {
   SearchVisualIcon,
   Settings02Icon,
   Vynil03Icon,
-} from "@hugeicons-pro/core-twotone-rounded";
+} from "@hugeicons-pro/core-stroke-rounded";
 import { usePathname } from "next/navigation";
 import {
   Home01Icon as Home01SolidIcon,
@@ -25,6 +25,7 @@ import {
 } from "@hugeicons-pro/core-solid-rounded";
 import Link from "next/link";
 import Image from "next/image";
+import { cn } from "@/lib/utils";
 
 const pages = [
   {
@@ -61,14 +62,6 @@ const pages = [
   },
   {
     icon: {
-      inactive: Settings02Icon,
-      active: Settings02SolidIcon,
-    },
-    label: "Settings",
-    href: "/setup",
-  },
-  {
-    icon: {
       inactive: MusicNoteSquare01Icon,
       active: MusicNoteSquare01SolidIcon,
     },
@@ -100,7 +93,10 @@ function Sidebar() {
                       ? page.icon.active
                       : page.icon.inactive
                   }
-                  className="size-5"
+                  className={cn(
+                    current !== page.href && "opacity-50",
+                    "size-5",
+                  )}
                 />
               </Link>
             </TooltipTrigger>
@@ -110,13 +106,6 @@ function Sidebar() {
           </Tooltip>
         ))}
       </div>
-      <Image
-        className="rounded-full"
-        src="/user.jpeg"
-        alt="Logo"
-        width={32}
-        height={32}
-      />
     </div>
   );
 }

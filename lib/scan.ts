@@ -1,7 +1,6 @@
 import { readDir } from "@tauri-apps/plugin-fs";
-import { metadata } from "./metadata";
 import { db } from "./db/proxy";
-import { songs } from "./db/schema";
+import { albums, songs } from "./db/schema";
 import { commands } from "@/bindings";
 
 const AUDIO_EXTENSIONS = ["mp3", "wav", "ogg", "flac", "aac", "m4a"] as const;
@@ -24,7 +23,7 @@ export async function scan(dirPath: string): Promise<void> {
         const fullPath = `${path}/${entry.name}`;
         if (entry.isDirectory) return traverse(fullPath);
         if (hasAudioExtension(entry.name)) files.push(fullPath);
-      })
+      }),
     );
   };
 
@@ -38,15 +37,8 @@ export async function scan(dirPath: string): Promise<void> {
   const metadata = await commands.read(files);
   if (metadata.status === "ok") {
     await db.delete(songs);
-    await db.insert(songs).values(
-      metadata.data.map((m) => ({
-        path: m.path,
-        name: m.tags[0].title,
-        artist: m.tags[0].artist,
-        duration: m.duration,
-        lossless: false,
-      }))
-    );
+    await db.delete(albums);
+    console.log(metadata.data);
   } else {
     console.error(metadata.error);
   }

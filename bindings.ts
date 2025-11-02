@@ -12,6 +12,46 @@ async read(paths: string[]) : Promise<Result<TrackMetadata[], string>> {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async play() : Promise<Result<TrackMetadata, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("play") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async pause() : Promise<Result<string, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("pause") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async metadata(path: string) : Promise<Result<TrackMetadata, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("metadata", { path }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async seek(seekTime: number) : Promise<Result<string, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("seek", { seekTime }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async position() : Promise<Result<number, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("position") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -25,8 +65,9 @@ async read(paths: string[]) : Promise<Result<TrackMetadata[], string>> {
 
 /** user-defined types **/
 
-export type Tag = { title: string; artist: string; album: string; year: number }
-export type TrackMetadata = { path: string; duration: number; tags: Tag[] }
+export type FileTags = { path: string; duration: number; bit_depth: number; sample_rate: number }
+export type MusicTags = { title: string; artist: string; album: string; year: number }
+export type TrackMetadata = { file: FileTags[]; tags: MusicTags[] }
 
 /** tauri-specta globals **/
 

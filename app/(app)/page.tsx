@@ -5,7 +5,6 @@ import Image from "next/image";
 export default function Home() {
   return (
     <div className="font-mono flex flex-col gap-10 py-14 w-full">
-      <div className="text-7xl tracking-wide font-extralight">Home</div>
       <div className="grid grid-cols-5 w-full gap-10">
         {Array(50)
           .fill(null)
@@ -13,7 +12,7 @@ export default function Home() {
             <div key={index} className="">
               <div className="cursor-pointer relative aspect-square size-56">
                 <Image
-                  src="/albums/cover.jpeg"
+                  src="/albums/otonoke.jpeg"
                   alt="scroll-indicator"
                   fill
                   className="rounded-3xl"
