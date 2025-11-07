@@ -62,6 +62,14 @@ const pages = [
   },
   {
     icon: {
+      inactive: Vynil03Icon,
+      active: Vynil03SolidIcon,
+    },
+    label: "Setup",
+    href: "/setup",
+  },
+  {
+    icon: {
       inactive: MusicNoteSquare01Icon,
       active: MusicNoteSquare01SolidIcon,
     },
@@ -95,7 +103,7 @@ function Sidebar() {
                   }
                   className={cn(
                     current !== page.href && "opacity-50",
-                    "size-5",
+                    "size-5"
                   )}
                 />
               </Link>

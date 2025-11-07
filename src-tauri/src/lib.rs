@@ -20,6 +20,7 @@ use std::{
 };
 use tauri::{command, State};
 use tauri_specta::{collect_commands, Builder};
+use base64::Engine;
 
 #[derive(Debug, Serialize, Type)]
 pub struct MusicTags {
@@ -41,9 +42,10 @@ pub struct FileTags {
 pub struct TrackMetadata {
     pub file: Vec<FileTags>,
     pub tags: Vec<MusicTags>,
+    pub cover: Option<String>,
 }
 
-const AUDIO_PATH: &str = "/Volumes/Aaryan's USB/FLACs/Chak De! India/01 Chak De India.flac";
+const AUDIO_PATH: &str = "/Volumes/Aaryan's USB/FLACs/Ghajini/03 Kaise Mujhe.flac";
 
 enum PlayerCommand {
     Play,
@@ -112,7 +114,6 @@ impl PlayerHandle {
                 }
             }
 
-            // Keep stream alive until thread ends
             drop(stream_handle);
         });
 
@@ -168,7 +169,7 @@ async fn play(player_state: State<'_, PlayerState>) -> Result<TrackMetadata, Str
         }
     }
 
-    Ok(metadata(AUDIO_PATH.to_string()).await?)
+    Ok(metadata(AUDIO_PATH.to_string(), Some(true)).await?)
 }
 
 #[command]
@@ -217,7 +218,8 @@ fn position(player_state: State<'_, PlayerState>) -> Result<f64, String> {
 
 #[command]
 #[specta]
-async fn metadata(path: String) -> Result<TrackMetadata, String> {
+async fn metadata(path: String, cover: Option<bool>) -> Result<TrackMetadata, String> {
+    let want_cover = cover.unwrap_or(false);
     match Probe::open(&path).and_then(|p| p.read()) {
         Ok(tagged) => {
             let properties = tagged.properties();
@@ -252,9 +254,20 @@ async fn metadata(path: String) -> Result<TrackMetadata, String> {
                 bit_depth: properties.bit_depth().unwrap_or_default(),
             }];
 
+            let cover_base64 = if want_cover {
+                tagged
+                    .tags()
+                    .iter()
+                    .find_map(|t| t.pictures().first())
+                    .map(|p| base64::engine::general_purpose::STANDARD.encode(p.data()))
+            } else {
+                None
+            };
+
             Ok(TrackMetadata {
                 tags: tags_vec,
                 file: file_vec,
+                cover: cover_base64,
             })
         }
         Err(e) => Err(format!("failed to read {}: {}", path, e)),
@@ -266,7 +279,7 @@ async fn metadata(path: String) -> Result<TrackMetadata, String> {
 async fn read(paths: Vec<String>) -> Result<Vec<TrackMetadata>, String> {
     let mut out = Vec::with_capacity(paths.len());
     for p in paths {
-        match metadata(p).await {
+        match metadata(p, Some(false)).await {
             Ok(m) => out.push(m),
             Err(e) => return Err(e),
         }

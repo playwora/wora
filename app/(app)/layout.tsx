@@ -11,7 +11,7 @@ import {
   PauseIcon,
   PlayIcon,
 } from "@hugeicons-pro/core-solid-standard";
-import { commands, FileTags, MusicTags } from "@/bindings";
+import { commands, FileTags, MusicTags, TrackMetadata } from "@/bindings";
 import { useEffect, useState } from "react";
 import { convertTime } from "@/lib/utils";
 import { HeartAddIcon, ShuffleIcon } from "@hugeicons-pro/core-stroke-rounded";
@@ -29,6 +29,7 @@ export default function RootLayout({
     year: 0,
   });
   const [file, setFile] = useState<FileTags>();
+  const [cover, setCover] = useState<TrackMetadata["cover"]>(null);
   const [position, setPosition] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -54,7 +55,7 @@ export default function RootLayout({
             <div className="max-w-[35%] w-full flex items-center gap-3">
               <div className="cursor-pointer relative aspect-square size-11 wora-ts hover:scale-200 hover:origin-bottom-right">
                 <Image
-                  src="/albums/an.jpeg"
+                  src={`data:image/jpeg;base64,${cover}`}
                   alt="scroll-indicator"
                   fill
                   className="rounded-xl"
@@ -86,10 +87,11 @@ export default function RootLayout({
                           setPlaying(true);
                           setMusic(response.data.tags[0]);
                           setFile(response.data.file[0]);
+                          setCover(response.data.cover);
                           console.log(response.data);
                           const lyrics = await fetchLyrics(
                             response.data.tags[0],
-                            response.data.file[0].duration,
+                            response.data.file[0].duration
                           );
                           console.log(lyrics?.lyrics);
                         }

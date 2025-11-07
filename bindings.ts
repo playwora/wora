@@ -29,9 +29,9 @@ async pause() : Promise<Result<string, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async metadata(path: string) : Promise<Result<TrackMetadata, string>> {
+async metadata(path: string, cover: boolean | null) : Promise<Result<TrackMetadata, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("metadata", { path }) };
+    return { status: "ok", data: await TAURI_INVOKE("metadata", { path, cover }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -67,7 +67,7 @@ async position() : Promise<Result<number, string>> {
 
 export type FileTags = { path: string; duration: number; bit_depth: number; sample_rate: number }
 export type MusicTags = { title: string; artist: string; album: string; year: number }
-export type TrackMetadata = { file: FileTags[]; tags: MusicTags[] }
+export type TrackMetadata = { file: FileTags[]; tags: MusicTags[]; cover: string | null }
 
 /** tauri-specta globals **/
 

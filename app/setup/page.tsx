@@ -23,12 +23,19 @@ export default function Page() {
   return (
     <div className="h-dvh relative">
       <div className="flex items-center h-full">
-        <div className="min-w-[110px] px-8 h-full flex items-center justify-start">
+        <div className="min-w-[110px] px-8 gap-4 h-full flex items-center justify-start">
+          <Image
+            src="/wora.png"
+            alt="Wora Logo"
+            width={42}
+            height={50}
+            className="object-contain dark:invert-0 invert opacity-90"
+          />
           <Image
             src="/wora [text].svg"
             alt="Wora Logo"
-            width={110}
-            height={50}
+            width={100}
+            height={75}
             className="object-contain dark:invert-0 invert opacity-90"
           />
         </div>
@@ -88,8 +95,17 @@ export default function Page() {
         <span className="text-nowrap">Synchronizing Library</span>
         <Slider />
       </div>
-      <div className="absolute bottom-6 right-8 text-xs opacity-50">
-        Wora. Copyright {format(new Date(), "yyyy.")}
+      <div className="absolute flex items-center gap-2 bottom-6 right-8">
+        <Image
+          src="/wora.png"
+          alt="Wora Logo"
+          width={18}
+          height={18}
+          className="object-contain dark:invert-0 invert opacity-90"
+        />
+        <span className="opacity-50 text-xs">
+          Wora. Copyright {format(new Date(), "yyyy.")}
+        </span>
       </div>
     </div>
   );

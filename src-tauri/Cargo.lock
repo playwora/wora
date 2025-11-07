@@ -6407,6 +6407,7 @@ checksum = "f17a85883d4e6d00e8a97c586de764dabcc06133f7f1d55dce5cdc070ad7fe59"
 name = "wora"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "lofty",
  "log",
  "once_cell",
