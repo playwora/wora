@@ -1,12 +1,14 @@
+use base64::Engine;
 use lofty::{
     file::{AudioFile, TaggedFileExt},
     prelude::ItemKey,
     probe::Probe,
 };
-use rodio::{Decoder, OutputStreamBuilder, Sink};
+use rodio::{source::EmptyCallback, Decoder, OutputStreamBuilder, Sink};
 use serde::Serialize;
 use specta::specta;
 use specta::Type;
+#[cfg(debug_assertions)]
 use specta_typescript::Typescript;
 use std::{
     fs::File,
@@ -18,9 +20,9 @@ use std::{
     thread,
     time::Duration,
 };
-use tauri::{command, State};
+use tauri::{command, AppHandle, Emitter, State};
+#[cfg(debug_assertions)]
 use tauri_specta::{collect_commands, Builder};
-use base64::Engine;
 
 #[derive(Debug, Serialize, Type)]
 pub struct MusicTags {
@@ -38,6 +40,11 @@ pub struct FileTags {
     pub sample_rate: u32,
 }
 
+#[derive(Debug, Serialize, Clone)]
+struct TrackChangeEvent {
+    path: String,
+}
+
 #[derive(Debug, Serialize, Type)]
 pub struct TrackMetadata {
     pub file: Vec<FileTags>,
@@ -45,13 +52,12 @@ pub struct TrackMetadata {
     pub cover: Option<String>,
 }
 
-const AUDIO_PATH: &str = "/Volumes/Aaryan's USB/FLACs/Ghajini/03 Kaise Mujhe.flac";
-
 enum PlayerCommand {
     Play,
     Pause,
     Seek(f64),
     Position(Sender<f64>),
+    Append(Vec<String>),
 }
 
 struct PlayerHandle {
@@ -59,7 +65,7 @@ struct PlayerHandle {
 }
 
 impl PlayerHandle {
-    fn new() -> Result<Self, String> {
+    fn new(app: AppHandle) -> Result<Self, String> {
         let (tx, rx) = channel::<PlayerCommand>();
 
         thread::spawn(move || {
@@ -73,31 +79,6 @@ impl PlayerHandle {
 
             let sink = Sink::connect_new(&stream_handle.mixer());
 
-            let path = Path::new(AUDIO_PATH);
-            if !path.exists() {
-                eprintln!("Audio file not found: {}", AUDIO_PATH);
-                return;
-            }
-
-            let file = match File::open(path) {
-                Ok(f) => f,
-                Err(e) => {
-                    eprintln!("Failed to open file: {}", e);
-                    return;
-                }
-            };
-
-            let decoder = match Decoder::try_from(file) {
-                Ok(d) => d,
-                Err(e) => {
-                    eprintln!("Failed to decode audio: {}", e);
-                    return;
-                }
-            };
-
-            sink.append(decoder);
-
-            // Keep stream alive and process commands
             while let Ok(cmd) = rx.recv() {
                 match cmd {
                     PlayerCommand::Play => sink.play(),
@@ -109,6 +90,45 @@ impl PlayerHandle {
                         let duration = Duration::from_secs_f64(seek_time);
                         if let Err(e) = sink.try_seek(duration) {
                             eprintln!("Seek failed: {}", e);
+                        }
+                    }
+                    PlayerCommand::Append(paths) => {
+                        for p in paths {
+                            let path = Path::new(&p);
+                            if !path.exists() {
+                                eprintln!("Audio file not found: {}", path.display());
+                                continue;
+                            }
+
+                            let file = match File::open(path) {
+                                Ok(f) => f,
+                                Err(e) => {
+                                    eprintln!("Failed to open {}: {}", path.display(), e);
+                                    continue;
+                                }
+                            };
+
+                            let decoder = match Decoder::try_from(file) {
+                                Ok(d) => d,
+                                Err(e) => {
+                                    eprintln!("Failed to decode {}: {}", path.display(), e);
+                                    continue;
+                                }
+                            };
+
+                            let app_clone = app.clone();
+                            let track_path = p.clone();
+                            let cb = EmptyCallback::new(Box::new(move || {
+                                let _ = app_clone.emit(
+                                    "track-change",
+                                    TrackChangeEvent {
+                                        path: track_path.clone(),
+                                    },
+                                );
+                            }));
+                            sink.append(cb);
+
+                            sink.append(decoder);
                         }
                     }
                 }
@@ -146,30 +166,33 @@ impl PlayerHandle {
         rx.recv()
             .map_err(|e| format!("Failed to receive position: {}", e))
     }
+
+    fn append(&self, paths: Vec<String>) -> Result<(), String> {
+        self.tx
+            .send(PlayerCommand::Append(paths))
+            .map_err(|e| format!("Failed to send append command: {}", e))
+    }
 }
 
 type PlayerState = Arc<Mutex<Option<PlayerHandle>>>;
 
 #[command]
 #[specta]
-async fn play(player_state: State<'_, PlayerState>) -> Result<TrackMetadata, String> {
-    {
-        let mut player_guard = player_state
-            .lock()
-            .map_err(|e| format!("Lock error: {}", e))?;
+async fn play(app: AppHandle, player_state: State<'_, PlayerState>) -> Result<String, String> {
+    let mut player_guard = player_state
+        .lock()
+        .map_err(|e| format!("Lock error: {}", e))?;
 
-        if player_guard.is_none() {
-            *player_guard = Some(PlayerHandle::new()?);
-        }
-
-        if let Some(player) = player_guard.as_ref() {
-            player.play()?;
-        } else {
-            return Err("Failed to initialize player".into());
-        }
+    if player_guard.is_none() {
+        *player_guard = Some(PlayerHandle::new(app)?);
     }
 
-    Ok(metadata(AUDIO_PATH.to_string(), Some(true)).await?)
+    if let Some(player) = player_guard.as_ref() {
+        player.play()?;
+        Ok("playing".into())
+    } else {
+        return Err("Failed to initialize player".into());
+    }
 }
 
 #[command]
@@ -211,6 +234,29 @@ fn position(player_state: State<'_, PlayerState>) -> Result<f64, String> {
 
     if let Some(player) = player_guard.as_ref() {
         Ok(player.position()?)
+    } else {
+        Err("Player not initialized".into())
+    }
+}
+
+#[command]
+#[specta]
+fn append(
+    app: AppHandle,
+    player_state: State<'_, PlayerState>,
+    paths: Vec<String>,
+) -> Result<String, String> {
+    let mut player_guard = player_state
+        .lock()
+        .map_err(|e| format!("Lock error: {}", e))?;
+
+    if player_guard.is_none() {
+        *player_guard = Some(PlayerHandle::new(app)?);
+    }
+
+    if let Some(player) = player_guard.as_ref() {
+        player.append(paths)?;
+        Ok("enqueued".into())
     } else {
         Err("Player not initialized".into())
     }
@@ -289,10 +335,12 @@ async fn read(paths: Vec<String>) -> Result<Vec<TrackMetadata>, String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(debug_assertions)]
     let builder = Builder::<tauri::Wry>::new().commands(collect_commands![
-        read, play, pause, metadata, seek, position
+        read, play, pause, metadata, seek, position, append
     ]);
 
+    #[cfg(debug_assertions)]
     builder
         .export(Typescript::default(), "../bindings.ts")
         .expect("Failed to export typescript bindings");
@@ -303,7 +351,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(PlayerState::default())
         .invoke_handler(tauri::generate_handler![
-            read, play, pause, metadata, seek, position
+            read, play, pause, metadata, seek, position, append
         ])
         .setup(|app| {
             if cfg!(debug_assertions) {

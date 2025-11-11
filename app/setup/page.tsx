@@ -23,7 +23,7 @@ export default function Page() {
   return (
     <div className="h-dvh relative">
       <div className="flex items-center h-full">
-        <div className="min-w-[110px] px-8 gap-4 h-full flex items-center justify-start">
+        <div className="min-w-[15%] px-8 gap-4 h-full flex items-center justify-start">
           <Image
             src="/wora.png"
             alt="Wora Logo"
@@ -35,7 +35,7 @@ export default function Page() {
             src="/wora [text].svg"
             alt="Wora Logo"
             width={100}
-            height={75}
+            height={100}
             className="object-contain dark:invert-0 invert opacity-90"
           />
         </div>

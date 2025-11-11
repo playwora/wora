@@ -34,3 +34,4 @@ rodio = "0.21.1"
 once_cell = "1.21.3"
 tokio = "1.48.0"
 base64 = "0.22.1"
+fix-path-env = { git = "https://github.com/tauri-apps/fix-path-env-rs" }

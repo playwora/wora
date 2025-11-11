@@ -13,7 +13,7 @@ async read(paths: string[]) : Promise<Result<TrackMetadata[], string>> {
     else return { status: "error", error: e  as any };
 }
 },
-async play() : Promise<Result<TrackMetadata, string>> {
+async play() : Promise<Result<string, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("play") };
 } catch (e) {
@@ -48,6 +48,14 @@ async seek(seekTime: number) : Promise<Result<string, string>> {
 async position() : Promise<Result<number, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("position") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async append(paths: string[]) : Promise<Result<string, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("append", { paths }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };

@@ -38,7 +38,16 @@ export async function scan(dirPath: string): Promise<void> {
   if (metadata.status === "ok") {
     await db.delete(songs);
     await db.delete(albums);
-    console.log(metadata.data);
+    await db.insert(songs).values(
+      metadata.data.map((song) => ({
+        name: song.tags[0].title,
+        artist: song.tags[0].artist,
+        duration: song.file[0].duration,
+        path: song.file[0].path,
+        lossless:
+          song.file[0].bit_depth > 16 || song.file[0].sample_rate > 44100,
+      })),
+    );
   } else {
     console.error(metadata.error);
   }
