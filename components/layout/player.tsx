@@ -6,14 +6,21 @@ import {
   PauseIcon,
   PlayIcon,
 } from "@hugeicons-pro/core-solid-standard";
-import { convertTime } from "@/lib/utils";
+import { cn, convertTime } from "@/lib/utils";
 import Image from "next/image";
 import { ShuffleIcon, HeartAddIcon } from "@hugeicons-pro/core-stroke-rounded";
 import { useEffect, useState } from "react";
 import { commands, FileTags, MusicTags, TrackMetadata } from "@/bindings";
 import { fetchLyrics } from "@/lib/lyrics";
 import { listen } from "@tauri-apps/api/event";
-import { invoke } from "@tauri-apps/api/core";
+import {
+  AiMicIcon,
+  InformationCircleIcon,
+  Menu03Icon,
+  Queue02Icon,
+  VolumeHighIcon,
+  WaveTriangleIcon,
+} from "@hugeicons-pro/core-twotone-rounded";
 
 function Player() {
   const [music, setMusic] = useState<MusicTags>({
@@ -28,10 +35,13 @@ function Player() {
   const [playing, setPlaying] = useState(false);
 
   useEffect(() => {
-    listen<{ path: string }>("track-change", async (response) => {
-      await commands
-        .metadata(response.payload.path, true)
-        .then(async (metadata) => {
+    let unlisten: (() => void) | undefined;
+
+    (async () => {
+      unlisten = await listen<{ path: string }>(
+        "track-change",
+        async (response) => {
+          const metadata = await commands.metadata(response.payload.path, true);
           if (metadata.status === "ok") {
             console.log(metadata.data);
             setFile(metadata.data.file[0]);
@@ -44,11 +54,17 @@ function Player() {
             );
             console.log(lyrics);
           }
-        });
-    });
+        },
+      );
+    })();
 
+    return () => {
+      unlisten?.();
+    };
+  }, []);
+
+  useEffect(() => {
     if (!playing) return;
-    if (position === file?.duration) return setPosition(0);
 
     const interval = setInterval(async () => {
       const res = await commands.position();
@@ -58,9 +74,31 @@ function Player() {
     return () => clearInterval(interval);
   }, [playing]);
 
+  const style = {
+    player:
+      "rounded-3xl wora-ts bg-foreground/10 flex p-3 flex items-center justify-between backdrop-blur-lg border-b-2 border-foreground/5 gap-2 p-3",
+  };
+
   return (
-    <div className="max-w-[50%] h-[65px] z-999 absolute bottom-10 left-0 right-0 mx-auto">
-      <div className="relative flex rounded-3xl wora-ts items-center justify-between backdrop-blur-xl border-b-2 border-foreground/5 gap-10 p-3 bg-foreground/10 w-full h-full">
+    <div className="max-w-[50%] z-999 absolute bottom-10 left-0 right-0 flex flex-col gap-2 mx-auto">
+      <div className="w-full h-[34px] flex items-center justify-between gap-2">
+        <div className="flex h-full items-center gap-2">
+          <div className={cn("h-full relative w-fit", style.player)}>
+            <HugeiconsIcon icon={WaveTriangleIcon} size={18} />
+            <p className="text-xs font-mono">Lossless</p>
+          </div>
+          <div className={cn("group h-full relative w-fit", style.player)}>
+            <HugeiconsIcon icon={VolumeHighIcon} size={18} />
+            <Slider className="w-0 -ml-2 group-hover:ml-0 group-hover:w-28" />
+          </div>
+        </div>
+        <div className={cn("h-full relative gap-4! w-fit", style.player)}>
+          <HugeiconsIcon icon={InformationCircleIcon} size={16} />
+          <HugeiconsIcon icon={AiMicIcon} size={16} />
+          <HugeiconsIcon icon={Menu03Icon} size={16} />
+        </div>
+      </div>
+      <div className={cn("h-[65px] gap-10! relative w-full", style.player)}>
         <div className="max-w-[35%] w-full flex items-center gap-3">
           <div className="cursor-pointer relative aspect-square size-11 wora-ts hover:scale-200 hover:origin-bottom-right">
             <Image

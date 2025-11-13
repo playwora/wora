@@ -4,7 +4,7 @@ use lofty::{
     prelude::ItemKey,
     probe::Probe,
 };
-use rodio::{source::EmptyCallback, Decoder, OutputStreamBuilder, Sink};
+use rodio::{source::EmptyCallback, Decoder, OutputStreamBuilder, Sink, Source};
 use serde::Serialize;
 use specta::specta;
 use specta::Type;
@@ -119,12 +119,15 @@ impl PlayerHandle {
                             let app_clone = app.clone();
                             let track_path = p.clone();
                             let cb = EmptyCallback::new(Box::new(move || {
-                                let _ = app_clone.emit(
-                                    "track-change",
-                                    TrackChangeEvent {
-                                        path: track_path.clone(),
-                                    },
-                                );
+                                let _ = app_clone
+                                    .emit(
+                                        "track-change",
+                                        TrackChangeEvent {
+                                            path: track_path.clone(),
+                                        },
+                                    )
+                                    .unwrap();
+                                println!("track changed: {}", track_path);
                             }));
                             sink.append(cb);
 
