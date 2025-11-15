@@ -4,7 +4,7 @@ use lofty::{
     prelude::ItemKey,
     probe::Probe,
 };
-use rodio::{source::EmptyCallback, Decoder, OutputStreamBuilder, Sink, Source};
+use rodio::{source::EmptyCallback, Decoder, OutputStreamBuilder, Sink};
 use serde::Serialize;
 use specta::specta;
 use specta::Type;
@@ -69,7 +69,11 @@ impl PlayerHandle {
         let (tx, rx) = channel::<PlayerCommand>();
 
         thread::spawn(move || {
-            let stream_handle = match OutputStreamBuilder::open_default_stream() {
+            let builder = OutputStreamBuilder::from_default_device()
+                .expect("Failed to get default device")
+                .with_sample_rate(48000);
+
+            let stream_handle = match builder.open_stream() {
                 Ok(s) => s,
                 Err(e) => {
                     eprintln!("Failed to open audio stream: {}", e);
@@ -274,7 +278,7 @@ async fn metadata(path: String, cover: Option<bool>) -> Result<TrackMetadata, St
             let properties = tagged.properties();
             let tags_vec: Vec<MusicTags> = tagged
                 .tags()
-                .iter()
+                .last()
                 .map(|t| MusicTags {
                     title: t
                         .get_string(&ItemKey::TrackTitle)
@@ -294,6 +298,7 @@ async fn metadata(path: String, cover: Option<bool>) -> Result<TrackMetadata, St
                         .parse::<u32>()
                         .unwrap_or_default(),
                 })
+                .into_iter()
                 .collect();
 
             let file_vec = vec![FileTags {

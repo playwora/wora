@@ -12,10 +12,10 @@ export default function RootLayout({
   return (
     <main className="flex font-sans relative w-full h-dvh">
       <Sidebar />
-      <ScrollArea className="relative w-full h-full">
+      <ScrollArea blur className="w-full h-full">
         {children}
-        <Player />
       </ScrollArea>
+      <Player />
     </main>
   );
 }

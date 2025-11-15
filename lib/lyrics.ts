@@ -15,7 +15,7 @@ export const fetchLyrics = async (
 
   const songs = data.filter(
     (song: any) =>
-      Math.abs(song.duration - duration) <= 5 &&
+      Math.abs(song.duration - duration) <= 2.5 &&
       (song.syncedLyrics !== null || song.plainLyrics !== null),
   );
 

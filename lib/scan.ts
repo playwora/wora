@@ -2,6 +2,7 @@ import { readDir } from "@tauri-apps/plugin-fs";
 import { db } from "./db/proxy";
 import { albums, songs } from "./db/schema";
 import { commands } from "@/bindings";
+import { eq } from "drizzle-orm";
 
 const AUDIO_EXTENSIONS = ["mp3", "wav", "ogg", "flac", "aac", "m4a"] as const;
 type AudioExtension = (typeof AUDIO_EXTENSIONS)[number];
@@ -51,4 +52,15 @@ export async function scan(dirPath: string): Promise<void> {
   } else {
     console.error(metadata.error);
   }
+}
+
+async function searchOrCreateAlbum(name: string): Promise<number> {
+  const album = await db
+    .select()
+    .from(albums)
+    .where(eq(albums.name, name))
+    .get();
+  if (album) return album.id;
+  const id = await db.insert(albums).values({ name }).returning().get();
+  return id.id;
 }
