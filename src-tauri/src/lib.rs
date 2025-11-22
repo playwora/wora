@@ -69,11 +69,7 @@ impl PlayerHandle {
         let (tx, rx) = channel::<PlayerCommand>();
 
         thread::spawn(move || {
-            let builder = OutputStreamBuilder::from_default_device()
-                .expect("Failed to get default device")
-                .with_sample_rate(48000);
-
-            let stream_handle = match builder.open_stream() {
+            let stream_handle = match OutputStreamBuilder::open_default_stream() {
                 Ok(s) => s,
                 Err(e) => {
                     eprintln!("Failed to open audio stream: {}", e);

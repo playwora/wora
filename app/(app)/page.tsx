@@ -15,13 +15,7 @@ export default function Home() {
               onClick={async () => {
                 await commands
                   .append([
-                    "/Volumes/Aaryan's USB/FLACs/Bhaag Milkha Bhaag/02 Zinda.flac",
-                    "/Volumes/Aaryan's USB/FLACs/Bhaag Milkha Bhaag/03 Mera Yaar.flac",
-                    "/Volumes/Aaryan's USB/FLACs/Bhaag Milkha Bhaag/04 Maston Ka Jhund.flac",
-                    "/Volumes/Aaryan's USB/FLACs/Bhaag Milkha Bhaag/05 Bhaag Milkha Bhaag.flac",
-                    "/Volumes/Aaryan's USB/FLACs/Bhaag Milkha Bhaag/06 Slow Motion Angreza.flac",
-                    "/Volumes/Aaryan's USB/FLACs/Bhaag Milkha Bhaag/07 O Rangrez.flac",
-                    "/Volumes/Aaryan's USB/FLACs/Bhaag Milkha Bhaag/08 Bhaag Milkha Bhaag (Rock Version).flac",
+                    "/Volumes/Aaryan's USB/FLACs/Shershaah/02 Ranjha.flac",
                   ])
                   .then((response) => {
                     console.log(response.status);
