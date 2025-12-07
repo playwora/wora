@@ -8,6 +8,67 @@
     --color-foreground: var(--foreground);
     --font-sans: var(--font-geist-sans);
     --font-mono: var(--font-geist-mono);
+
+    --ease-apple: cubic-bezier(0.25, 1, 0.5, 1);
+    --animate-gradient-shift: gradient-shift 20s ease-in-out infinite alternate;
+    --animate-gradient-shift-reverse: gradient-shift-reverse 25s ease-in-out
+        infinite alternate-reverse;
+    --animate-blob: blob 20s infinite;
+    --animate-blob-reverse: blob-reverse 25s infinite;
+
+    @keyframes gradient-shift {
+        0% {
+            transform: translate(-5%, -5%) scale(1);
+        }
+        50% {
+            transform: translate(5%, 5%) scale(1.1);
+        }
+        100% {
+            transform: translate(-2%, 2%) scale(1.05);
+        }
+    }
+
+    @keyframes gradient-shift-reverse {
+        0% {
+            transform: translate(5%, 5%) scale(1);
+        }
+        50% {
+            transform: translate(-5%, -5%) scale(1.1);
+        }
+        100% {
+            transform: translate(2%, -2%) scale(1.05);
+        }
+    }
+
+    @keyframes blob {
+        0% {
+            transform: translate(0px, 0px) scale(1);
+        }
+        33% {
+            transform: translate(30px, -50px) scale(1.1);
+        }
+        66% {
+            transform: translate(-20px, 20px) scale(0.9);
+        }
+        100% {
+            transform: translate(0px, 0px) scale(1);
+        }
+    }
+
+    @keyframes blob-reverse {
+        0% {
+            transform: translate(0px, 0px) scale(1);
+        }
+        33% {
+            transform: translate(-30px, 50px) scale(1.1);
+        }
+        66% {
+            transform: translate(20px, -20px) scale(0.9);
+        }
+        100% {
+            transform: translate(0px, 0px) scale(1);
+        }
+    }
 }
 
 @media (prefers-color-scheme: dark) {
@@ -19,7 +80,7 @@
 }
 
 body {
-    font-family: var(--font-geist-sans);
+    font-family: var(--font-maven-pro);
     background-color: var(--background);
     color: var(--foreground);
 }
@@ -43,6 +104,15 @@ body {
     body {
         @apply bg-background text-foreground;
     }
+}
+
+.lyric-line {
+    transform-origin: left center;
+    transition:
+        transform 0.8s var(--ease-apple),
+        opacity 0.8s var(--ease-apple),
+        filter 0.8s var(--ease-apple);
+    will-change: transform, opacity, filter;
 }
 
 .wora-ts {

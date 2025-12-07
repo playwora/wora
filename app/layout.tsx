@@ -1,14 +1,16 @@
 "use client";
 
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist, Geist_Mono, Maven_Pro } from "next/font/google";
 import "./globals.css";
 import { useEffect } from "react";
 import { db } from "@/lib/db/proxy";
 import { log } from "@/lib/logger";
 import { migrate } from "@/lib/db/migrate";
+import Image from "next/image";
+import TitleBar from "@/components/layout/title-bar";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const mavenPro = Maven_Pro({
+  variable: "--font-maven-pro",
   subsets: ["latin"],
 });
 
@@ -36,10 +38,11 @@ export default function RootLayout({
   }, []);
 
   return (
-    <html lang="en" className="dark">
+    <html lang="en" className="dark relative">
       <body
-        className={`${geistSans.variable} ${geistMono.variable} rounded-2xl overflow-hidden bg-transparent antialiased`}
+        className={`${mavenPro.variable} ${geistMono.variable} rounded-2xl overflow-hidden bg-transparent antialiased`}
       >
+        <TitleBar />
         {children}
       </body>
     </html>

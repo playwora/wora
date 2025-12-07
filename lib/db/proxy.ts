@@ -26,7 +26,7 @@ export const db = drizzle<typeof schema>(
     let rows: any = [];
     let results = [];
 
-    if (isSelectQuery(sql)) {
+    if (isSelectQuery(sql) || hasReturning(sql)) {
       rows = await sqlite.select(sql, params).catch((e) => {
         log(`SQL Error: ${e}`, "error");
         return [];
@@ -57,4 +57,13 @@ export const db = drizzle<typeof schema>(
 function isSelectQuery(sql: string): boolean {
   const selectRegex = /^\s*SELECT\b/i;
   return selectRegex.test(sql);
+}
+
+/**
+ * Checks if the given SQL query has RETURNING clause.
+ * @param sql The SQL query to check.
+ * @returns True if the query has RETURNING clause, false otherwise.
+ */
+function hasReturning(sql: string): boolean {
+  return /\bRETURNING\b/i.test(sql);
 }

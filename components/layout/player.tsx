@@ -22,6 +22,7 @@ import {
   WaveTriangleIcon,
 } from "@hugeicons-pro/core-twotone-rounded";
 import { ScrollArea } from "../ui/scroll-area";
+import { LyricsView } from "./lyrics";
 
 function Player() {
   const [music, setMusic] = useState<MusicTags>({
@@ -51,7 +52,7 @@ function Player() {
         async (response) => {
           const metadata = await commands.metadata(response.payload.path, true);
           if (metadata.status === "ok") {
-            console.log(metadata.data);
+            setLyrics(undefined);
             setFile(metadata.data.file[0]);
             setCover(metadata.data.cover);
             setMusic(metadata.data.tags[0]);
@@ -84,18 +85,30 @@ function Player() {
 
   const style = {
     player:
-      "rounded-3xl wora-ts bg-foreground/10 flex p-3 flex items-center justify-between backdrop-blur-lg border border-b-2 border-foreground/5 gap-2 p-3",
+      "rounded-3xl wora-ts bg-foreground/10 flex p-3 flex items-center justify-between backdrop-blur-xl border border-b-2 border-foreground/5 gap-2 p-3",
   };
 
   return (
     <>
-      <div className="max-w-[24%] z-999 absolute bottom-10 right-10 flex flex-col gap-2 mx-auto">
+      <div className="max-w-[24%] w-full z-999 absolute bottom-10 right-10 flex flex-col gap-2 mx-auto">
         <div className={style.player}>
           <ScrollArea
             hidethumb
             className={cn("h-[calc(100vh-110px)] w-full mask-y-from-80%")}
           >
-            {lyrics?.lyrics}
+            {lyrics?.lyrics ? (
+              <LyricsView
+                lyrics={lyrics?.lyrics}
+                currentTime={position * 1000}
+              />
+            ) : (
+              <div className="w-full py-[45vh] h-full flex flex-col gap-2 items-center justify-center">
+                <HugeiconsIcon icon={WaveTriangleIcon} size={18} />
+                <p className="w-50 text-center text-xs text-pretty font-medium opacity-50 font-sans">
+                  We could not find any lyrics for this song for now.
+                </p>
+              </div>
+            )}
           </ScrollArea>
         </div>
       </div>
@@ -104,7 +117,7 @@ function Player() {
           <div className="flex h-full items-center gap-2">
             <div className={cn("h-full relative w-fit", style.player)}>
               <HugeiconsIcon icon={WaveTriangleIcon} size={18} />
-              <p className="text-xs font-mono">Lossless</p>
+              <p className="text-xs">Lossless</p>
             </div>
             <div className={cn("group h-full relative w-fit", style.player)}>
               <HugeiconsIcon icon={VolumeHighIcon} size={18} />
@@ -129,7 +142,7 @@ function Player() {
                 className="rounded-xl"
               />
             </div>
-            <div className="overflow-hidden w-full mask-r-from-75% flex text-nowrap flex-col font-mono">
+            <div className="overflow-hidden w-full mask-r-from-75% flex text-nowrap flex-col">
               <p className="flex items-center gap-2 text-sm font-medium text-foreground">
                 {music?.title}
               </p>

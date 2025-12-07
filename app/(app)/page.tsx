@@ -5,7 +5,7 @@ import Image from "next/image";
 
 export default function Home() {
   return (
-    <div className="font-mono flex flex-col gap-10 py-16 w-full">
+    <div className="flex flex-col gap-10 py-16 w-full">
       <div className="grid grid-cols-5 w-full gap-10">
         {Array(50)
           .fill(null)
@@ -15,7 +15,7 @@ export default function Home() {
               onClick={async () => {
                 await commands
                   .append([
-                    "/Volumes/Aaryan's USB/FLACs/Shershaah/02 Ranjha.flac",
+                    "/Volumes/Aaryan\'s\ USB/FLACs/Rang\ De\ Basanti/10\ -\ A.\ R.\ Rahman\ \&\ Naresh\ Iyer\ -\ Roobaroo.flac",
                   ])
                   .then((response) => {
                     console.log(response.status);
@@ -31,10 +31,8 @@ export default function Home() {
                   unoptimized
                 />
                 <div className="absolute bottom-2 wora-ts right-0 mx-2 left-0 flex-col items-center justify-start px-3 py-2 w-fit bg-background/0 backdrop-blur-lg border border-foreground/5 border-b-2 rounded-2xl">
-                  <p className="text-foreground text-xs font-mono">♪ Starboy</p>
-                  <p className="text-muted-foreground text-xs font-mono">
-                    The Weeknd
-                  </p>
+                  <p className="text-foreground text-xs">♪ Starboy</p>
+                  <p className="text-muted-foreground text-xs">The Weeknd</p>
                 </div>
               </div>
             </div>

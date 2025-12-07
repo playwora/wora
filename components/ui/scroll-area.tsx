@@ -33,9 +33,9 @@ const ScrollArea = React.forwardRef<
           <GradualBlurMemo
             target="page"
             position="top"
-            height="4.25rem"
-            strength={2.5}
-            divCount={5}
+            height="3.25rem"
+            strength={2}
+            divCount={3}
             curve="linear"
             exponential
             gpuOptimized
@@ -45,9 +45,9 @@ const ScrollArea = React.forwardRef<
           <GradualBlurMemo
             target="page"
             position="bottom"
-            height="4.25rem"
-            strength={2.5}
-            divCount={5}
+            height="3.25rem"
+            strength={2}
+            divCount={3}
             curve="linear"
             exponential
             gpuOptimized
