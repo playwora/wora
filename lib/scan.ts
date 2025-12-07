@@ -1,8 +1,8 @@
 import { readDir } from "@tauri-apps/plugin-fs";
+import { and, eq, isNull } from "drizzle-orm";
+import { commands } from "@/bindings";
 import { db } from "./db/proxy";
 import { albums, songs } from "./db/schema";
-import { commands } from "@/bindings";
-import { eq } from "drizzle-orm";
 
 const AUDIO_EXTENSIONS = ["mp3", "wav", "ogg", "flac", "aac", "m4a"] as const;
 type AudioExtension = (typeof AUDIO_EXTENSIONS)[number];
@@ -24,7 +24,7 @@ export async function scan(dirPath: string): Promise<void> {
         const fullPath = `${path}/${entry.name}`;
         if (entry.isDirectory) return traverse(fullPath);
         if (hasAudioExtension(entry.name)) files.push(fullPath);
-      }),
+      })
     );
   };
 
@@ -45,7 +45,11 @@ export async function scan(dirPath: string): Promise<void> {
         const tags = song.tags[0]; // or just `song.tags` if it's not an array
         const albumName = tags.album ?? "Unknown Album";
 
-        const albumId = await searchOrCreateAlbum(albumName);
+        const albumId = await searchOrCreateAlbum(
+          albumName,
+          "Unknown Artist",
+          2005
+        );
 
         return {
           name: tags.title,
@@ -54,9 +58,9 @@ export async function scan(dirPath: string): Promise<void> {
           path: song.file[0].path,
           lossless:
             song.file[0].bit_depth > 16 || song.file[0].sample_rate > 44100,
-          album: albumId, // <-- connect song → album here
+          album: albumId,
         };
-      }),
+      })
     );
 
     await db.insert(songs).values(songValues);
@@ -65,22 +69,48 @@ export async function scan(dirPath: string): Promise<void> {
   }
 }
 
-async function searchOrCreateAlbum(name: string): Promise<number> {
-  const existing = await db
-    .select()
-    .from(albums)
-    .where(eq(albums.name, name))
+export async function searchOrCreateAlbum(
+  name: string,
+  artist?: string | null,
+  year?: number | null
+): Promise<number> {
+  const artistVal = artist ?? null;
+  const yearVal = year ?? null;
+
+  const inserted = await db
+    .insert(albums)
+    .values({
+      name,
+      artist: artistVal,
+      year: yearVal,
+    })
+    .onConflictDoNothing({
+      target: [albums.name, albums.artist, albums.year],
+    })
+    .returning({ id: albums.id })
     .get();
 
-  if (existing) return existing.id;
-
-  const inserted = await db.insert(albums).values({ name }).returning().get();
-
-  const album = inserted;
-
-  if (!album) {
-    throw new Error(`Failed to insert album "${name}"`);
+  if (inserted) {
+    return inserted.id;
   }
 
-  return album.id;
+  const existing = await db
+    .select({ id: albums.id })
+    .from(albums)
+    .where(
+      and(
+        eq(albums.name, name),
+        artistVal === null
+          ? isNull(albums.artist)
+          : eq(albums.artist, artistVal),
+        yearVal === null ? isNull(albums.year) : eq(albums.year, yearVal)
+      )
+    )
+    .get();
+
+  if (!existing) {
+    throw new Error(`Failed to fetch album "${name}" after insert/conflict`);
+  }
+
+  return existing.id;
 }

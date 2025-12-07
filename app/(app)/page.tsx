@@ -1,7 +1,7 @@
 "use client";
 
-import { commands } from "@/bindings";
 import Image from "next/image";
+import { commands } from "@/bindings";
 
 export default function Home() {
   return (
@@ -15,7 +15,7 @@ export default function Home() {
               onClick={async () => {
                 await commands
                   .append([
-                    "/Volumes/Aaryan\'s\ USB/FLACs/Rang\ De\ Basanti/10\ -\ A.\ R.\ Rahman\ \&\ Naresh\ Iyer\ -\ Roobaroo.flac",
+                    "/Volumes/Aaryan's USB/FLACs/Dhurandhar/01. Dhurandhar - Title Track.flac",
                   ])
                   .then((response) => {
                     console.log(response.status);

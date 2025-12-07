@@ -33,5 +33,6 @@ CREATE TABLE \`playlists\` (
 	\`cover\` text NOT NULL
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX \`playlists_name_unique\` ON \`playlists\` (\`name\`);` }
+CREATE UNIQUE INDEX \`playlists_name_unique\` ON \`playlists\` (\`name\`);` },
+  { name: "0001_uneven_the_renegades", sql: `CREATE UNIQUE INDEX \`albums_name_artist_year_unique\` ON \`albums\` (\`name\`,\`artist\`,\`year\`);` }
 ] as const;
