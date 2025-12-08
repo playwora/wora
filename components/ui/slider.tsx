@@ -20,8 +20,8 @@ function Slider({
       min={min}
       max={max}
       className={cn(
-        "group/slider wora-ts relative flex w-full cursor-pointer touch-none select-none items-center",
-        "data-[disabled]:opacity-50",
+        "group/slider wora-ts relative flex w-full cursor-pointer touch-none items-center select-none",
+        "data-disabled:opacity-50",
         "data-[orientation=vertical]:h-full data-[orientation=vertical]:min-h-44 data-[orientation=vertical]:w-auto data-[orientation=vertical]:flex-col",
         className,
       )}
@@ -30,14 +30,14 @@ function Slider({
       <SliderPrimitive.Track
         data-slot="slider-track"
         className={cn(
-          "relative h-1.5 w-full grow origin-center overflow-hidden rounded-full bg-foreground/10",
+          "bg-foreground/10 relative h-1.5 w-full grow origin-center overflow-hidden rounded-full",
           "wora-ts duration-300! will-change-transform",
           "group-hover/slider:scale-y-125 group-active/slider:scale-y-150",
         )}
       >
         <SliderPrimitive.Range
           data-slot="slider-range"
-          className="absolute h-full w-auto rounded-full bg-foreground wora-ts duration-150!"
+          className="bg-foreground wora-ts absolute h-full w-auto rounded-full duration-150!"
         />
       </SliderPrimitive.Track>
     </SliderPrimitive.Root>

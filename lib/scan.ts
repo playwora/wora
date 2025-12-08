@@ -24,7 +24,7 @@ export async function scan(dirPath: string): Promise<void> {
         const fullPath = `${path}/${entry.name}`;
         if (entry.isDirectory) return traverse(fullPath);
         if (hasAudioExtension(entry.name)) files.push(fullPath);
-      })
+      }),
     );
   };
 
@@ -39,16 +39,15 @@ export async function scan(dirPath: string): Promise<void> {
   if (metadata.status === "ok") {
     await db.delete(songs);
     await db.delete(albums);
-    const songValues = await Promise.all(
+    const insert = await Promise.all(
       metadata.data.map(async (song) => {
-        // adjust this depending on your actual metadata shape
-        const tags = song.tags[0]; // or just `song.tags` if it's not an array
-        const albumName = tags.album ?? "Unknown Album";
+        const tags = song.tags[0];
+        const album = tags.album;
 
-        const albumId = await searchOrCreateAlbum(
-          albumName,
-          "Unknown Artist",
-          2005
+        const id = await searchOrCreateAlbum(
+          album.name,
+          album.artist,
+          album.year,
         );
 
         return {
@@ -58,12 +57,12 @@ export async function scan(dirPath: string): Promise<void> {
           path: song.file[0].path,
           lossless:
             song.file[0].bit_depth > 16 || song.file[0].sample_rate > 44100,
-          album: albumId,
+          album: id,
         };
-      })
+      }),
     );
 
-    await db.insert(songs).values(songValues);
+    await db.insert(songs).values(insert);
   } else {
     console.error(metadata.error);
   }
@@ -72,27 +71,22 @@ export async function scan(dirPath: string): Promise<void> {
 export async function searchOrCreateAlbum(
   name: string,
   artist?: string | null,
-  year?: number | null
+  year?: number,
 ): Promise<number> {
-  const artistVal = artist ?? null;
-  const yearVal = year ?? null;
-
   const inserted = await db
     .insert(albums)
     .values({
       name,
-      artist: artistVal,
-      year: yearVal,
+      artist: artist ?? "Unknown Artist",
+      year: year ?? null,
     })
     .onConflictDoNothing({
-      target: [albums.name, albums.artist, albums.year],
+      target: [albums.name, albums.artist], // year not part of uniqueness
     })
     .returning({ id: albums.id })
     .get();
 
-  if (inserted) {
-    return inserted.id;
-  }
+  if (inserted) return inserted.id;
 
   const existing = await db
     .select({ id: albums.id })
@@ -100,11 +94,8 @@ export async function searchOrCreateAlbum(
     .where(
       and(
         eq(albums.name, name),
-        artistVal === null
-          ? isNull(albums.artist)
-          : eq(albums.artist, artistVal),
-        yearVal === null ? isNull(albums.year) : eq(albums.year, yearVal)
-      )
+        artist == null ? isNull(albums.artist) : eq(albums.artist, artist),
+      ),
     )
     .get();
 

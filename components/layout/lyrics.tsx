@@ -24,7 +24,8 @@ function parseLRC(lrcString: string): Line[] {
   const bracketRegex = /[[(](.*?)[)\]]/;
 
   lines.forEach((line, index) => {
-    const match = line.match(lrcRegex);
+    const trimmed = line.trim();
+    const match = trimmed.match(lrcRegex);
     if (!match) return;
 
     const minutes = Number(match[1]);
@@ -137,7 +138,7 @@ export function LyricsView({
             const isActive = index === activeLineIndex;
             const distance = Math.abs(effectiveActiveIndex - index);
 
-            const lineStyle: React.CSSProperties = {
+            const lineStyle = {
               "--line-delay": `${distance * 60}ms`,
               transform: "translateY(var(--y-offset)) translateZ(0)",
               transitionProperty: "transform",
@@ -145,7 +146,7 @@ export function LyricsView({
               transitionDelay: "var(--line-delay)",
               transitionTimingFunction: "cubic-bezier(0.25, 0.4, 0.25, 1)",
               willChange: "transform",
-            };
+            } as React.CSSProperties;
 
             const textStyle: React.CSSProperties = {
               opacity: isActive ? 1 : 0.4,
@@ -168,8 +169,8 @@ export function LyricsView({
               >
                 <div
                   className={cn(
-                    "cursor-pointer text-2xl font-semibold tracking-tight origin-left lyric-text",
-                    isActive ? "text-white active" : "text-white/30",
+                    "lyric-text origin-left cursor-pointer text-2xl font-semibold tracking-tight",
+                    isActive ? "active text-white" : "text-white/30",
                   )}
                   style={textStyle}
                 >

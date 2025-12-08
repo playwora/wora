@@ -8,6 +8,7 @@ import { log } from "@/lib/logger";
 import { migrate } from "@/lib/db/migrate";
 import Image from "next/image";
 import TitleBar from "@/components/layout/title-bar";
+import { albums } from "@/lib/db/schema";
 
 const mavenPro = Maven_Pro({
   variable: "--font-maven-pro",
@@ -40,7 +41,7 @@ export default function RootLayout({
   return (
     <html lang="en" className="dark relative">
       <body
-        className={`${mavenPro.variable} ${geistMono.variable} rounded-2xl overflow-hidden bg-transparent antialiased`}
+        className={`${mavenPro.variable} ${geistMono.variable} overflow-hidden rounded-2xl bg-transparent antialiased`}
       >
         <TitleBar />
         {children}

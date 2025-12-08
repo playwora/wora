@@ -25,11 +25,17 @@ use tauri::{command, AppHandle, Emitter, State};
 use tauri_specta::{collect_commands, Builder};
 
 #[derive(Debug, Serialize, Type)]
+pub struct AlbumTags {
+    pub name: String,
+    pub artist: String,
+    pub year: u32,
+}
+
+#[derive(Debug, Serialize, Type)]
 pub struct MusicTags {
     pub title: String,
     pub artist: String,
-    pub album: String,
-    pub year: u32,
+    pub album: AlbumTags,
 }
 
 #[derive(Debug, Serialize, Type)]
@@ -275,24 +281,40 @@ async fn metadata(path: String, cover: Option<bool>) -> Result<TrackMetadata, St
             let tags_vec: Vec<MusicTags> = tagged
                 .tags()
                 .last()
-                .map(|t| MusicTags {
-                    title: t
-                        .get_string(&ItemKey::TrackTitle)
-                        .unwrap_or_default()
-                        .to_string(),
-                    artist: t
-                        .get_string(&ItemKey::TrackArtist)
-                        .unwrap_or_default()
-                        .to_string(),
-                    album: t
+                .map(|t| {
+                    let name = t
                         .get_string(&ItemKey::AlbumTitle)
                         .unwrap_or_default()
-                        .to_string(),
-                    year: t
-                        .get_string(&ItemKey::Year)
+                        .to_string();
+
+                    let artist = t
+                        .get_string(&ItemKey::AlbumArtist)
+                        .unwrap_or_else(|| "Unknown Artist")
+                        .to_string();
+
+                    let year = t
+                        .get_string(&ItemKey::RecordingDate)
                         .unwrap_or_default()
                         .parse::<u32>()
-                        .unwrap_or_default(),
+                        .unwrap_or_default();
+
+                    MusicTags {
+                        title: t
+                            .get_string(&ItemKey::TrackTitle)
+                            .unwrap_or_default()
+                            .to_string(),
+
+                        artist: t
+                            .get_string(&ItemKey::TrackArtist)
+                            .unwrap_or_default()
+                            .to_string(),
+
+                        album: AlbumTags {
+                            name: name,
+                            artist: artist,
+                            year: year,
+                        },
+                    }
                 })
                 .into_iter()
                 .collect();

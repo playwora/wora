@@ -17,12 +17,11 @@ export const albums = table(
     cover: text("cover"),
   },
   (t) => ({
-    nameArtistYearUnique: uniqueIndex("albums_name_artist_year_unique").on(
+    nameArtistUnique: uniqueIndex("albums_name_artist_unique").on(
       t.name,
       t.artist,
-      t.year
     ),
-  })
+  }),
 );
 
 export const albumRelations = relations(albums, ({ many }) => ({

@@ -1,1 +1,0 @@
-CREATE UNIQUE INDEX `albums_name_artist_year_unique` ON `albums` (`name`,`artist`,`year`);

@@ -73,8 +73,9 @@ async append(paths: string[]) : Promise<Result<string, string>> {
 
 /** user-defined types **/
 
+export type AlbumTags = { name: string; artist: string; year: number }
 export type FileTags = { path: string; duration: number; bit_depth: number; sample_rate: number }
-export type MusicTags = { title: string; artist: string; album: string; year: number }
+export type MusicTags = { title: string; artist: string; album: AlbumTags }
 export type TrackMetadata = { file: FileTags[]; tags: MusicTags[]; cover: string | null }
 
 /** tauri-specta globals **/

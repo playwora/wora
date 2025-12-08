@@ -6,6 +6,7 @@ CREATE TABLE `albums` (
 	`cover` text
 );
 --> statement-breakpoint
+CREATE UNIQUE INDEX `albums_name_artist_unique` ON `albums` (`name`,`artist`);--> statement-breakpoint
 CREATE TABLE `settings` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`username` text,

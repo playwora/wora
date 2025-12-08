@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "1527844e-1c31-471e-8abc-30679b0feb52",
+  "id": "282b2ce6-53a5-46cb-bcc7-3d53bfff5a95",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "albums": {
@@ -43,7 +43,16 @@
           "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "albums_name_artist_unique": {
+          "name": "albums_name_artist_unique",
+          "columns": [
+            "name",
+            "artist"
+          ],
+          "isUnique": true
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

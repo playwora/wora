@@ -21,29 +21,29 @@ export default function Page() {
   const [isLoading, setIsLoading] = useState(false);
 
   return (
-    <div className="h-dvh relative">
-      <div className="flex items-center h-full">
-        <div className="min-w-[15%] px-8 gap-4 h-full flex items-center justify-start">
+    <div className="relative h-dvh">
+      <div className="flex h-full items-center">
+        <div className="flex h-full min-w-[15%] items-center justify-start gap-4 px-8">
           <Image
             src="/wora.png"
             alt="Wora Logo"
             width={42}
             height={50}
-            className="object-contain dark:invert-0 invert opacity-90"
+            className="object-contain opacity-90 invert dark:invert-0"
           />
           <Image
             src="/wora [text].svg"
             alt="Wora Logo"
             width={100}
             height={100}
-            className="object-contain dark:invert-0 invert opacity-90"
+            className="object-contain opacity-90 invert dark:invert-0"
           />
         </div>
-        <motion.div className="h-full w-full subpixel-antialiased relative mask-x-from-80%">
+        <motion.div className="relative h-full w-full mask-x-from-80% subpixel-antialiased">
           <Threads amplitude={0.5} distance={0} enableMouseInteraction={true} />
         </motion.div>
       </div>
-      <div className="absolute flex flex-col gap-2 bottom-1/4 left-8">
+      <div className="absolute bottom-1/4 left-8 flex flex-col gap-2">
         <div className="flex items-center gap-2">
           <Button
             disabled={isLoading}
@@ -84,26 +84,26 @@ export default function Page() {
             </AnimatePresence>
             <span>Select Library Folder</span>
           </Button>
-          <span className="opacity-50 text-xs">{"//"}</span>
+          <span className="text-xs opacity-50">{"//"}</span>
           <Button>
             <HugeiconsIcon icon={LastFmIcon} className="size-4" />
             Connect Last.fm
           </Button>
         </div>
       </div>
-      <div className="absolute w-64 flex items-center gap-4 bottom-6 left-8 text-xs opacity-50">
+      <div className="absolute bottom-6 left-8 flex w-64 items-center gap-4 text-xs opacity-50">
         <span className="text-nowrap">Synchronizing Library</span>
         <Slider />
       </div>
-      <div className="absolute flex items-center gap-2 bottom-6 right-8">
+      <div className="absolute right-8 bottom-6 flex items-center gap-2">
         <Image
           src="/wora.png"
           alt="Wora Logo"
           width={18}
           height={18}
-          className="object-contain dark:invert-0 invert opacity-90"
+          className="object-contain opacity-90 invert dark:invert-0"
         />
-        <span className="opacity-50 text-xs">
+        <span className="text-xs opacity-50">
           Wora. Copyright {format(new Date(), "yyyy.")}
         </span>
       </div>

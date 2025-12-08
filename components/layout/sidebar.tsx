@@ -82,7 +82,7 @@ function Sidebar() {
   const current = usePathname();
 
   return (
-    <div className="min-w-24 h-full flex flex-col items-center gap-16 justify-center">
+    <div className="flex h-full min-w-24 flex-col items-center justify-center gap-16">
       <Image
         className="rounded-full"
         src="/user.jpeg"
@@ -90,7 +90,7 @@ function Sidebar() {
         width={32}
         height={32}
       />
-      <div className="w-full rounded-3xl py-8 flex flex-col gap-10 items-center backdrop-blur-sm">
+      <div className="flex w-full flex-col items-center gap-10 rounded-3xl py-8 backdrop-blur-sm">
         {pages.map((page) => (
           <Tooltip key={page.label}>
             <TooltipTrigger asChild>
@@ -103,7 +103,7 @@ function Sidebar() {
                   }
                   className={cn(
                     current !== page.href && "opacity-50",
-                    "size-5"
+                    "size-5",
                   )}
                 />
               </Link>

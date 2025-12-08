@@ -28,8 +28,7 @@ function Player() {
   const [music, setMusic] = useState<MusicTags>({
     title: "--------",
     artist: "----",
-    album: "----",
-    year: 0,
+    album: { name: "Unknown Album", artist: "Unknown Artist", year: 0 },
   });
   const [file, setFile] = useState<FileTags>();
   const [cover, setCover] = useState<TrackMetadata["cover"]>(null);
@@ -90,7 +89,7 @@ function Player() {
 
   return (
     <>
-      <div className="max-w-[24%] w-full z-999 absolute bottom-10 right-10 flex flex-col gap-2 mx-auto">
+      <div className="absolute right-10 bottom-10 z-999 mx-auto flex w-full max-w-[24%] flex-col gap-2">
         <div className={style.player}>
           <ScrollArea
             hidethumb
@@ -102,9 +101,9 @@ function Player() {
                 currentTime={position * 1000}
               />
             ) : (
-              <div className="w-full py-[45vh] h-full flex flex-col gap-2 items-center justify-center">
+              <div className="flex h-full w-full flex-col items-center justify-center gap-2 py-[45vh]">
                 <HugeiconsIcon icon={WaveTriangleIcon} size={18} />
-                <p className="w-50 text-center text-xs text-pretty font-medium opacity-50 font-sans">
+                <p className="w-50 text-center font-sans text-xs font-medium text-pretty opacity-50">
                   We could not find any lyrics for this song for now.
                 </p>
               </div>
@@ -112,27 +111,27 @@ function Player() {
           </ScrollArea>
         </div>
       </div>
-      <div className="max-w-[45%] z-999 absolute bottom-10 left-0 right-0 flex flex-col gap-2 mx-auto">
-        <div className="w-full h-[34px] flex items-center justify-between gap-2">
+      <div className="absolute right-0 bottom-10 left-0 z-999 mx-auto flex max-w-[45%] flex-col gap-2">
+        <div className="flex h-[34px] w-full items-center justify-between gap-2">
           <div className="flex h-full items-center gap-2">
-            <div className={cn("h-full relative w-fit", style.player)}>
+            <div className={cn("relative h-full w-fit", style.player)}>
               <HugeiconsIcon icon={WaveTriangleIcon} size={18} />
               <p className="text-xs">Lossless</p>
             </div>
-            <div className={cn("group h-full relative w-fit", style.player)}>
+            <div className={cn("group relative h-full w-fit", style.player)}>
               <HugeiconsIcon icon={VolumeHighIcon} size={18} />
-              <Slider className="w-0 -ml-2 group-hover:ml-0 group-hover:w-28" />
+              <Slider className="-ml-2 w-0 group-hover:ml-0 group-hover:w-28" />
             </div>
           </div>
-          <div className={cn("h-full relative gap-4! w-fit", style.player)}>
+          <div className={cn("relative h-full w-fit gap-4!", style.player)}>
             <HugeiconsIcon icon={InformationCircleIcon} size={16} />
             <HugeiconsIcon icon={AiMicIcon} size={16} />
             <HugeiconsIcon icon={Menu03Icon} size={16} />
           </div>
         </div>
-        <div className={cn("h-[65px] gap-10! relative w-full", style.player)}>
-          <div className="max-w-[35%] w-full flex items-center gap-3">
-            <div className="cursor-pointer relative aspect-square size-11 wora-ts hover:scale-200 hover:origin-bottom-right">
+        <div className={cn("relative h-[65px] w-full gap-10!", style.player)}>
+          <div className="flex w-full max-w-[35%] items-center gap-3">
+            <div className="wora-ts relative aspect-square size-11 cursor-pointer hover:origin-bottom-right hover:scale-200">
               <Image
                 src={
                   cover ? `data:image/jpeg;base64,${cover}` : "/album.png?df"
@@ -142,15 +141,15 @@ function Player() {
                 className="rounded-xl"
               />
             </div>
-            <div className="overflow-hidden w-full mask-r-from-75% flex text-nowrap flex-col">
-              <p className="flex items-center gap-2 text-sm font-medium text-foreground">
+            <div className="flex w-full flex-col overflow-hidden mask-r-from-75% text-nowrap">
+              <p className="text-foreground flex items-center gap-2 text-sm font-medium">
                 {music?.title}
               </p>
-              <p className="text-xs text-foreground/50">{music?.artist}</p>
+              <p className="text-foreground/50 text-xs">{music?.artist}</p>
             </div>
           </div>
-          <div className="relative w-full px-2 flex flex-col items-center h-full gap-1.5 wora-ts justify-end py-px">
-            <div className="absolute top-0 [&>svg]:cursor-pointer [&>svg]:text-foreground/50 [&>svg]:hover:text-foreground gap-6 origin-bottom flex items-center justify-center">
+          <div className="wora-ts relative flex h-full w-full flex-col items-center justify-end gap-1.5 px-2 py-px">
+            <div className="[&>svg]:text-foreground/50 [&>svg]:hover:text-foreground absolute top-0 flex origin-bottom items-center justify-center gap-6 [&>svg]:cursor-pointer">
               <HugeiconsIcon icon={ShuffleIcon} className="mr-6" size={14} />
               <HugeiconsIcon icon={Backward02Icon} size={18} />
               <HugeiconsIcon
@@ -175,7 +174,7 @@ function Player() {
               <HugeiconsIcon icon={Forward02Icon} size={18} />
               <HugeiconsIcon icon={HeartAddIcon} className="ml-4" size={14} />
             </div>
-            <div className="text-xs font-mono text-foreground/50 flex items-center justify-between w-full">
+            <div className="text-foreground/50 flex w-full items-center justify-between font-mono text-xs">
               <p>{convertTime(position)}</p>
               <p>{convertTime(file?.duration)}</p>
             </div>
