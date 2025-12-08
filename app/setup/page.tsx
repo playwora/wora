@@ -1,24 +1,24 @@
-"use client";
+'use client'
 
-import { Button } from "@/components/ui/button";
-import { Slider } from "@/components/ui/slider";
-import Threads from "@/components/ui/threads";
-import { format } from "date-fns";
-import { motion, AnimatePresence } from "motion/react";
-import Image from "next/image";
-import { HugeiconsIcon } from "@hugeicons/react";
+import { Button } from '@/components/ui/button'
+import { Slider } from '@/components/ui/slider'
+import Threads from '@/components/ui/threads'
+import { format } from 'date-fns'
+import { motion, AnimatePresence } from 'motion/react'
+import Image from 'next/image'
+import { HugeiconsIcon } from '@hugeicons/react'
 import {
   FolderMusicIcon,
   LastFmIcon,
-} from "@hugeicons-pro/core-twotone-rounded";
-import { useState } from "react";
-import { Loading03Icon } from "@hugeicons-pro/core-solid-rounded";
-import { open } from "@tauri-apps/plugin-dialog";
-import { cn } from "@/lib/utils";
-import { scan } from "@/lib/scan";
+} from '@hugeicons-pro/core-twotone-rounded'
+import { useState } from 'react'
+import { Loading03Icon } from '@hugeicons-pro/core-solid-rounded'
+import { open } from '@tauri-apps/plugin-dialog'
+import { cn } from '@/lib/utils'
+import { scan } from '@/lib/scan'
 
 export default function Page() {
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(false)
 
   return (
     <div className="relative h-dvh">
@@ -48,21 +48,21 @@ export default function Page() {
           <Button
             disabled={isLoading}
             onClick={async () => {
-              setIsLoading(true);
+              setIsLoading(true)
               const folder = await open({
-                title: "Select Library Folder",
+                title: 'Select Library Folder',
                 multiple: false,
                 directory: true,
-              });
-              if (folder) await scan(folder as string);
-              setIsLoading(false);
+              })
+              if (folder) await scan(folder as string)
+              setIsLoading(false)
             }}
           >
             <AnimatePresence mode="wait">
               <motion.span
-                key={isLoading ? "loading" : "default"}
+                key={isLoading ? 'loading' : 'default'}
                 transition={{
-                  type: "spring",
+                  type: 'spring',
                   duration: 0.1,
                   bounce: 0.1,
                 }}
@@ -77,14 +77,14 @@ export default function Page() {
                 <div className="flex items-center gap-2">
                   <HugeiconsIcon
                     icon={isLoading ? Loading03Icon : FolderMusicIcon}
-                    className={cn("size-4", isLoading && "animate-spin")}
+                    className={cn('size-4', isLoading && 'animate-spin')}
                   />
                 </div>
               </motion.span>
             </AnimatePresence>
             <span>Select Library Folder</span>
           </Button>
-          <span className="text-xs opacity-50">{"//"}</span>
+          <span className="text-xs opacity-50">{'//'}</span>
           <Button>
             <HugeiconsIcon icon={LastFmIcon} className="size-4" />
             Connect Last.fm
@@ -104,9 +104,9 @@ export default function Page() {
           className="object-contain opacity-90 invert dark:invert-0"
         />
         <span className="text-xs opacity-50">
-          Wora. Copyright {format(new Date(), "yyyy.")}
+          Wora. Copyright {format(new Date(), 'yyyy.')}
         </span>
       </div>
     </div>
-  );
+  )
 }

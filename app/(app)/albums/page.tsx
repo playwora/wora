@@ -8,5 +8,5 @@ export default function Page() {
         <li>Album 3</li>
       </ul>
     </div>
-  );
+  )
 }

@@ -1,8 +1,8 @@
-"use client";
+'use client'
 
-import * as React from "react";
-import * as SliderPrimitive from "@radix-ui/react-slider";
-import { cn } from "@/lib/utils";
+import * as SliderPrimitive from '@radix-ui/react-slider'
+import type * as React from 'react'
+import { cn } from '@/lib/utils'
 
 function Slider({
   className,
@@ -20,9 +20,9 @@ function Slider({
       min={min}
       max={max}
       className={cn(
-        "group/slider wora-ts relative flex w-full cursor-pointer touch-none items-center select-none",
-        "data-disabled:opacity-50",
-        "data-[orientation=vertical]:h-full data-[orientation=vertical]:min-h-44 data-[orientation=vertical]:w-auto data-[orientation=vertical]:flex-col",
+        'group/slider wora-ts relative flex w-full cursor-pointer touch-none items-center select-none',
+        'data-disabled:opacity-50',
+        'data-[orientation=vertical]:h-full data-[orientation=vertical]:min-h-44 data-[orientation=vertical]:w-auto data-[orientation=vertical]:flex-col',
         className,
       )}
       {...props}
@@ -30,9 +30,9 @@ function Slider({
       <SliderPrimitive.Track
         data-slot="slider-track"
         className={cn(
-          "bg-foreground/10 relative h-1.5 w-full grow origin-center overflow-hidden rounded-full",
-          "wora-ts duration-300! will-change-transform",
-          "group-hover/slider:scale-y-125 group-active/slider:scale-y-150",
+          'bg-foreground/10 relative h-1.5 w-full grow origin-center overflow-hidden rounded-full',
+          'wora-ts duration-300! will-change-transform',
+          'group-hover/slider:scale-y-125 group-active/slider:scale-y-150',
         )}
       >
         <SliderPrimitive.Range
@@ -41,7 +41,7 @@ function Slider({
         />
       </SliderPrimitive.Track>
     </SliderPrimitive.Root>
-  );
+  )
 }
 
-export { Slider };
+export { Slider }

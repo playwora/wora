@@ -1,17 +1,17 @@
-"use client";
+'use client'
 
-import * as React from "react";
-import * as ScrollAreaPrimitive from "@radix-ui/react-scroll-area";
+import * as React from 'react'
+import * as ScrollAreaPrimitive from '@radix-ui/react-scroll-area'
 
-import { cn } from "@/lib/utils";
-import GradualBlurMemo from "./gradual-blur";
+import { cn } from '@/lib/utils'
+import GradualBlurMemo from './gradual-blur'
 
 type ScrollAreaProps = React.ComponentPropsWithoutRef<
   typeof ScrollAreaPrimitive.Root
 > & {
-  blur?: boolean;
-  hidethumb?: boolean;
-};
+  blur?: boolean
+  hidethumb?: boolean
+}
 
 const ScrollArea = React.forwardRef<
   React.ComponentRef<typeof ScrollAreaPrimitive.Root>,
@@ -20,7 +20,7 @@ const ScrollArea = React.forwardRef<
   return (
     <ScrollAreaPrimitive.Root
       ref={ref}
-      className={cn("relative overflow-hidden", className)}
+      className={cn('relative overflow-hidden', className)}
       {...props}
     >
       <ScrollAreaPrimitive.Viewport className="h-full w-full rounded-(--radius)">
@@ -57,34 +57,34 @@ const ScrollArea = React.forwardRef<
         </>
       )}
     </ScrollAreaPrimitive.Root>
-  );
-});
-ScrollArea.displayName = ScrollAreaPrimitive.Root.displayName;
+  )
+})
+ScrollArea.displayName = ScrollAreaPrimitive.Root.displayName
 
 type ScrollBarProps = React.ComponentPropsWithoutRef<
   typeof ScrollAreaPrimitive.ScrollAreaScrollbar
 > & {
-  hidethumb?: boolean;
-};
+  hidethumb?: boolean
+}
 
 const ScrollBar = React.forwardRef<
   React.ComponentRef<typeof ScrollAreaPrimitive.ScrollAreaScrollbar>,
   ScrollBarProps
 >(
   (
-    { className, hidethumb = false, orientation = "vertical", ...props },
+    { className, hidethumb = false, orientation = 'vertical', ...props },
     ref,
   ) => (
     <ScrollAreaPrimitive.ScrollAreaScrollbar
       ref={ref}
       orientation={orientation}
       className={cn(
-        "z-50 flex touch-none select-none",
-        "animate-in fade-in data-[state=hidden]:animate-out data-[state=hidden]:fade-out transition-all duration-500",
-        orientation === "vertical" &&
-          "h-full w-2.5 border-l border-l-transparent p-px",
-        orientation === "horizontal" &&
-          "h-2.5 flex-col border-t border-t-transparent p-px",
+        'z-50 flex touch-none select-none',
+        'animate-in fade-in data-[state=hidden]:animate-out data-[state=hidden]:fade-out transition-all duration-500',
+        orientation === 'vertical' &&
+          'h-full w-2.5 border-l border-l-transparent p-px',
+        orientation === 'horizontal' &&
+          'h-2.5 flex-col border-t border-t-transparent p-px',
         className,
       )}
       {...props}
@@ -94,7 +94,7 @@ const ScrollBar = React.forwardRef<
       )}
     </ScrollAreaPrimitive.ScrollAreaScrollbar>
   ),
-);
-ScrollBar.displayName = ScrollAreaPrimitive.ScrollAreaScrollbar.displayName;
+)
+ScrollBar.displayName = ScrollAreaPrimitive.ScrollAreaScrollbar.displayName
 
-export { ScrollArea, ScrollBar };
+export { ScrollArea, ScrollBar }

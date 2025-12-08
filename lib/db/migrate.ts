@@ -1,14 +1,14 @@
-import { db } from "./proxy";
-import { migrations } from "./migrations.gen";
-import { log } from "@/lib/logger";
-import { eq, sql } from "drizzle-orm";
-import { integer, sqliteTable as table, text } from "drizzle-orm/sqlite-core";
+import { db } from './proxy'
+import { migrations } from './migrations.gen'
+import { log } from '@/lib/logger'
+import { eq, sql } from 'drizzle-orm'
+import { integer, sqliteTable as table, text } from 'drizzle-orm/sqlite-core'
 
-export const dm = table("__drizzle_migrations", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  hash: text("hash").notNull().unique(),
-  createdAt: integer("created_at").notNull(),
-});
+export const dm = table('__drizzle_migrations', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  hash: text('hash').notNull().unique(),
+  createdAt: integer('created_at').notNull(),
+})
 
 export async function migrate() {
   await db.run(sql`
@@ -17,21 +17,21 @@ export async function migrate() {
         hash text NOT NULL UNIQUE,
         created_at numeric
       )
-    `);
+    `)
 
   for (const migration of migrations) {
     const existing = await db
       .select()
       .from(dm)
-      .where(eq(dm.hash, migration.name));
+      .where(eq(dm.hash, migration.name))
 
     if (existing.length === 0) {
-      await db.run(sql.raw(migration.sql));
+      await db.run(sql.raw(migration.sql))
       await db
         .insert(dm)
-        .values({ hash: migration.name, createdAt: Date.now() });
+        .values({ hash: migration.name, createdAt: Date.now() })
     }
   }
 
-  log("Migrations completed", "info");
+  log('Migrations completed', 'info')
 }

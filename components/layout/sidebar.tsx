@@ -1,11 +1,11 @@
-"use client";
+'use client'
 
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { HugeiconsIcon } from "@hugeicons/react";
+} from '@/components/ui/tooltip'
+import { HugeiconsIcon } from '@hugeicons/react'
 import {
   Home01Icon,
   MusicNoteSquare01Icon,
@@ -13,8 +13,8 @@ import {
   SearchVisualIcon,
   Settings02Icon,
   Vynil03Icon,
-} from "@hugeicons-pro/core-stroke-rounded";
-import { usePathname } from "next/navigation";
+} from '@hugeicons-pro/core-stroke-rounded'
+import { usePathname } from 'next/navigation'
 import {
   Home01Icon as Home01SolidIcon,
   SearchVisualIcon as SearchVisualSolidIcon,
@@ -22,10 +22,10 @@ import {
   Vynil03Icon as Vynil03SolidIcon,
   MusicNoteSquare01Icon as MusicNoteSquare01SolidIcon,
   Settings02Icon as Settings02SolidIcon,
-} from "@hugeicons-pro/core-solid-rounded";
-import Link from "next/link";
-import Image from "next/image";
-import { cn } from "@/lib/utils";
+} from '@hugeicons-pro/core-solid-rounded'
+import Link from 'next/link'
+import Image from 'next/image'
+import { cn } from '@/lib/utils'
 
 const pages = [
   {
@@ -33,53 +33,53 @@ const pages = [
       inactive: Home01Icon,
       active: Home01SolidIcon,
     },
-    label: "Home",
-    href: "/",
+    label: 'Home',
+    href: '/',
   },
   {
     icon: {
       inactive: SearchVisualIcon,
       active: SearchVisualSolidIcon,
     },
-    label: "Search",
-    href: "/search",
+    label: 'Search',
+    href: '/search',
   },
   {
     icon: {
       inactive: Playlist02Icon,
       active: Playlist02SolidIcon,
     },
-    label: "Playlists",
-    href: "/playlists",
+    label: 'Playlists',
+    href: '/playlists',
   },
   {
     icon: {
       inactive: Vynil03Icon,
       active: Vynil03SolidIcon,
     },
-    label: "Songs",
-    href: "/songs",
+    label: 'Songs',
+    href: '/songs',
   },
   {
     icon: {
       inactive: Vynil03Icon,
       active: Vynil03SolidIcon,
     },
-    label: "Setup",
-    href: "/setup",
+    label: 'Setup',
+    href: '/setup',
   },
   {
     icon: {
       inactive: MusicNoteSquare01Icon,
       active: MusicNoteSquare01SolidIcon,
     },
-    label: "Albums",
-    href: "/albums",
+    label: 'Albums',
+    href: '/albums',
   },
-];
+]
 
 function Sidebar() {
-  const current = usePathname();
+  const current = usePathname()
 
   return (
     <div className="flex h-full min-w-24 flex-col items-center justify-center gap-16">
@@ -102,8 +102,8 @@ function Sidebar() {
                       : page.icon.inactive
                   }
                   className={cn(
-                    current !== page.href && "opacity-50",
-                    "size-5",
+                    current !== page.href && 'opacity-50',
+                    'size-5',
                   )}
                 />
               </Link>
@@ -115,7 +115,7 @@ function Sidebar() {
         ))}
       </div>
     </div>
-  );
+  )
 }
 
-export { Sidebar };
+export { Sidebar }

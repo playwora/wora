@@ -46,10 +46,7 @@
       "indexes": {
         "albums_name_artist_unique": {
           "name": "albums_name_artist_unique",
-          "columns": [
-            "name",
-            "artist"
-          ],
+          "columns": ["name", "artist"],
           "isUnique": true
         }
       },
@@ -156,12 +153,8 @@
           "name": "songs_album_albums_id_fk",
           "tableFrom": "songs",
           "tableTo": "albums",
-          "columnsFrom": [
-            "album"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["album"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -205,9 +198,7 @@
       "indexes": {
         "playlists_name_unique": {
           "name": "playlists_name_unique",
-          "columns": [
-            "name"
-          ],
+          "columns": ["name"],
           "isUnique": true
         }
       },
