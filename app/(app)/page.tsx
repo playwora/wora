@@ -1,10 +1,10 @@
-'use client'
+"use client"
 
-import Image from 'next/image'
-import { useEffect, useState } from 'react'
-import { commands } from '@/bindings'
-import { db } from '@/lib/db/proxy'
-import { albums } from '@/lib/db/schema'
+import Image from "next/image"
+import { useEffect, useState } from "react"
+import { commands } from "@/bindings"
+import { db } from "@/lib/db/proxy"
+import { albums } from "@/lib/db/schema"
 
 interface Album {
   id: number
@@ -20,7 +20,7 @@ export default function Home() {
     db.select()
       .from(albums)
       .then((res) => {
-        console.log('Albums fetched')
+        console.log("Albums fetched")
         console.log(res)
         setAlbumss(res)
       })
@@ -32,10 +32,9 @@ export default function Home() {
         {albumss.map((album, index) => (
           <div
             key={index}
-            role="button"
             tabIndex={0}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
+              if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault()
               }
             }}
@@ -63,7 +62,7 @@ export default function Home() {
                     {album.name}
                   </p>
                   <p className="text-nowrap text-foreground/50 text-xs">
-                    {album.year === 0 ? 'Unknown' : album.year}
+                    {album.year === 0 ? "Unknown" : album.year}
                   </p>
                 </div>
               </div>

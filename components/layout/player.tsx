@@ -1,41 +1,41 @@
-import { HugeiconsIcon } from '@hugeicons/react'
+import { HugeiconsIcon } from "@hugeicons/react"
 import {
   Backward02Icon,
   Forward02Icon,
   PauseIcon,
   PlayIcon,
-} from '@hugeicons-pro/core-solid-standard'
-import { HeartAddIcon, ShuffleIcon } from '@hugeicons-pro/core-stroke-rounded'
+} from "@hugeicons-pro/core-solid-standard"
+import { HeartAddIcon, ShuffleIcon } from "@hugeicons-pro/core-stroke-rounded"
 import {
   AiMicIcon,
   InformationCircleIcon,
   Menu03Icon,
   VolumeHighIcon,
   WaveTriangleIcon,
-} from '@hugeicons-pro/core-twotone-rounded'
-import { listen } from '@tauri-apps/api/event'
-import Image from 'next/image'
-import { useEffect, useState } from 'react'
+} from "@hugeicons-pro/core-twotone-rounded"
+import { listen } from "@tauri-apps/api/event"
+import Image from "next/image"
+import { useEffect, useState } from "react"
 import {
   commands,
   type FileTags,
   type MusicTags,
   type TrackMetadata,
-} from '@/bindings'
-import { Slider } from '@/components/ui/slider'
-import { fetchLyrics } from '@/lib/lyrics'
-import { cn, convertTime } from '@/lib/utils'
-import { ScrollArea } from '../ui/scroll-area'
-import { LyricsView } from './lyrics'
+} from "@/bindings"
+import { Slider } from "@/components/ui/slider"
+import { fetchLyrics } from "@/lib/lyrics"
+import { cn, convertTime } from "@/lib/utils"
+import { ScrollArea } from "../ui/scroll-area"
+import { LyricsView } from "./lyrics"
 
 function Player() {
   const [music, setMusic] = useState<MusicTags>({
-    title: '--------',
-    artist: '----',
-    album: { name: 'Unknown Album', artist: 'Unknown Artist', year: 0 },
+    title: "--------",
+    artist: "----",
+    album: { name: "Unknown Album", artist: "Unknown Artist", year: 0 },
   })
   const [file, setFile] = useState<FileTags>()
-  const [cover, setCover] = useState<TrackMetadata['cover']>(null)
+  const [cover, setCover] = useState<TrackMetadata["cover"]>(null)
   const [position, setPosition] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [lyrics, setLyrics] = useState<
@@ -50,10 +50,10 @@ function Player() {
     let unlisten: (() => void) | undefined
     ;(async () => {
       unlisten = await listen<{ path: string }>(
-        'track-change',
+        "track-change",
         async (response) => {
           const metadata = await commands.metadata(response.payload.path, true)
-          if (metadata.status === 'ok') {
+          if (metadata.status === "ok") {
             setLyrics(undefined)
             setFile(metadata.data.file[0])
             setCover(metadata.data.cover)
@@ -79,7 +79,7 @@ function Player() {
 
     const interval = setInterval(async () => {
       const res = await commands.position()
-      if (res.status === 'ok') setPosition(res.data)
+      if (res.status === "ok") setPosition(res.data)
     }, 1000)
 
     return () => clearInterval(interval)
@@ -87,7 +87,7 @@ function Player() {
 
   const style = {
     player:
-      'rounded-3xl wora-ts bg-foreground/10 flex p-3 flex items-center justify-between backdrop-blur-xl border border-b-2 border-foreground/5 gap-2 p-3',
+      "rounded-3xl wora-ts bg-foreground/10 flex p-3 flex items-center justify-between backdrop-blur-xl border border-b-2 border-foreground/5 gap-2 p-3",
   }
 
   return (
@@ -96,7 +96,7 @@ function Player() {
         <div className={style.player}>
           <ScrollArea
             hidethumb
-            className={cn('mask-y-from-80% h-[calc(100vh-110px)] w-full')}
+            className={cn("mask-y-from-80% h-[calc(100vh-110px)] w-full")}
           >
             {lyrics?.lyrics ? (
               <LyricsView
@@ -117,27 +117,27 @@ function Player() {
       <div className="absolute right-0 bottom-10 left-0 z-999 mx-auto flex max-w-[45%] flex-col gap-2">
         <div className="flex h-[34px] w-full items-center justify-between gap-2">
           <div className="flex h-full items-center gap-2">
-            <div className={cn('relative h-full w-fit', style.player)}>
+            <div className={cn("relative h-full w-fit", style.player)}>
               <HugeiconsIcon icon={WaveTriangleIcon} size={18} />
               <p className="text-xs">Lossless</p>
             </div>
-            <div className={cn('group relative h-full w-fit', style.player)}>
+            <div className={cn("group relative h-full w-fit", style.player)}>
               <HugeiconsIcon icon={VolumeHighIcon} size={18} />
               <Slider className="-ml-2 w-0 group-hover:ml-0 group-hover:w-28" />
             </div>
           </div>
-          <div className={cn('relative h-full w-fit gap-4!', style.player)}>
+          <div className={cn("relative h-full w-fit gap-4!", style.player)}>
             <HugeiconsIcon icon={InformationCircleIcon} size={16} />
             <HugeiconsIcon icon={AiMicIcon} size={16} />
             <HugeiconsIcon icon={Menu03Icon} size={16} />
           </div>
         </div>
-        <div className={cn('relative h-[65px] w-full gap-10!', style.player)}>
+        <div className={cn("relative h-[65px] w-full gap-10!", style.player)}>
           <div className="flex w-full max-w-[35%] items-center gap-3">
             <div className="wora-ts relative aspect-square size-11 cursor-pointer hover:origin-bottom-right hover:scale-200">
               <Image
                 src={
-                  cover ? `data:image/jpeg;base64,${cover}` : '/album.png?df'
+                  cover ? `data:image/jpeg;base64,${cover}` : "/album.png?df"
                 }
                 alt="scroll-indicator"
                 fill
@@ -160,13 +160,13 @@ function Player() {
                 onClick={async () => {
                   if (playing) {
                     await commands.pause().then((response) => {
-                      if (response.status === 'ok') {
+                      if (response.status === "ok") {
                         setPlaying(false)
                       }
                     })
                   } else {
                     await commands.play().then((response) => {
-                      if (response.status === 'ok') {
+                      if (response.status === "ok") {
                         setPlaying(true)
                       }
                     })

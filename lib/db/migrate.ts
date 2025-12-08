@@ -1,13 +1,13 @@
-import { db } from './proxy'
-import { migrations } from './migrations.gen'
-import { log } from '@/lib/logger'
-import { eq, sql } from 'drizzle-orm'
-import { integer, sqliteTable as table, text } from 'drizzle-orm/sqlite-core'
+import { db } from "./proxy"
+import { migrations } from "./migrations.gen"
+import { log } from "@/lib/logger"
+import { eq, sql } from "drizzle-orm"
+import { integer, sqliteTable as table, text } from "drizzle-orm/sqlite-core"
 
-export const dm = table('__drizzle_migrations', {
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  hash: text('hash').notNull().unique(),
-  createdAt: integer('created_at').notNull(),
+export const dm = table("__drizzle_migrations", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  hash: text("hash").notNull().unique(),
+  createdAt: integer("created_at").notNull(),
 })
 
 export async function migrate() {
@@ -33,5 +33,5 @@ export async function migrate() {
     }
   }
 
-  log('Migrations completed', 'info')
+  log("Migrations completed", "info")
 }

@@ -1,7 +1,7 @@
-import { drizzle } from 'drizzle-orm/sqlite-proxy'
-import Database, { QueryResult } from '@tauri-apps/plugin-sql'
-import * as schema from '@/lib/db/schema'
-import { log } from '@/lib/logger'
+import { drizzle } from "drizzle-orm/sqlite-proxy"
+import Database, { QueryResult } from "@tauri-apps/plugin-sql"
+import * as schema from "@/lib/db/schema"
+import { log } from "@/lib/logger"
 
 /**
  * Represents the result of a SELECT query.
@@ -14,7 +14,7 @@ export type SelectQueryResult = {
  * Loads the sqlite database via the Tauri Proxy.
  */
 export async function getDb() {
-  return await Database.load('sqlite:wora.db')
+  return await Database.load("sqlite:wora.db")
 }
 
 /**
@@ -28,12 +28,12 @@ export const db = drizzle<typeof schema>(
 
     if (isSelectQuery(sql) || hasReturning(sql)) {
       rows = await sqlite.select(sql, params).catch((e) => {
-        log(`SQL Error: ${e}`, 'error')
+        log(`SQL Error: ${e}`, "error")
         return []
       })
     } else {
       rows = await sqlite.execute(sql, params).catch((e) => {
-        log(`SQL Error: ${e}`, 'error')
+        log(`SQL Error: ${e}`, "error")
         return []
       })
       return { rows: [] }
@@ -43,7 +43,7 @@ export const db = drizzle<typeof schema>(
       return Object.values(row)
     })
 
-    results = method === 'all' ? rows : rows[0]
+    results = method === "all" ? rows : rows[0]
     return { rows: results }
   },
   { schema: schema },

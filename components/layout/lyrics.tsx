@@ -1,15 +1,15 @@
-'use client'
+"use client"
 
-import type React from 'react'
-import { useEffect, useMemo, useRef } from 'react'
-import { cn } from '@/lib/utils'
+import type React from "react"
+import { useEffect, useMemo, useRef } from "react"
+import { cn } from "@/lib/utils"
 
 export interface Line {
   id: string
   text: string
   bracketText?: string
   start: number
-  position?: 'above' | 'below'
+  position?: "above" | "below"
 }
 
 interface LyricsViewProps {
@@ -35,7 +35,7 @@ function parseLRC(lrcString: string): Line[] {
 
     let textRaw = match[4].trim()
     let bracketText: string | undefined
-    let position: 'above' | 'below' | undefined
+    let position: "above" | "below" | undefined
 
     const bracketMatch = bracketRegex.exec(textRaw)
     if (bracketMatch) {
@@ -47,20 +47,20 @@ function parseLRC(lrcString: string): Line[] {
         const afterBracketPos = bracketChunk.length
         if (
           textRaw.length >= afterBracketPos + 2 &&
-          textRaw.slice(afterBracketPos, afterBracketPos + 2) === ', '
+          textRaw.slice(afterBracketPos, afterBracketPos + 2) === ", "
         ) {
           textRaw = textRaw.slice(afterBracketPos + 2).trim()
         } else {
           textRaw = textRaw.slice(afterBracketPos).trim()
         }
         bracketText = bracketInner
-        position = 'above'
+        position = "above"
       } else {
         const before = textRaw.slice(0, bracketIndex)
         const after = textRaw.slice(bracketIndex + bracketChunk.length)
         textRaw = (before + after).trim()
         bracketText = bracketInner
-        position = 'below'
+        position = "below"
       }
     }
 
@@ -71,7 +71,7 @@ function parseLRC(lrcString: string): Line[] {
 
     parsed.push({
       id: String(index),
-      text: textRaw || '...',
+      text: textRaw || "...",
       bracketText,
       start,
       position,
@@ -121,7 +121,7 @@ export function LyricsView({
     const lineTop = activeLine.offsetTop
 
     const newOffset = containerHeight / 2 - lineHeight / 2 - lineTop
-    container.style.setProperty('--y-offset', `${newOffset}px`)
+    container.style.setProperty("--y-offset", `${newOffset}px`)
   }, [activeLineIndex, lyrics.length])
 
   const effectiveActiveIndex = activeLineIndex === -1 ? 0 : activeLineIndex
@@ -131,7 +131,7 @@ export function LyricsView({
       <div
         ref={containerRef}
         className="relative flex h-full w-full max-w-4xl flex-col items-center overflow-hidden px-6"
-        style={{ '--y-offset': '0px' } as React.CSSProperties}
+        style={{ "--y-offset": "0px" } as React.CSSProperties}
       >
         <div className="lyrics-container flex w-full flex-col gap-10 py-[50vh]">
           {lyrics.map((line, index) => {
@@ -139,23 +139,23 @@ export function LyricsView({
             const distance = Math.abs(effectiveActiveIndex - index)
 
             const lineStyle = {
-              '--line-delay': `${distance * 60}ms`,
-              transform: 'translateY(var(--y-offset)) translateZ(0)',
-              transitionProperty: 'transform',
-              transitionDuration: '1200ms',
-              transitionDelay: 'var(--line-delay)',
-              transitionTimingFunction: 'cubic-bezier(0.25, 0.4, 0.25, 1)',
-              willChange: 'transform',
+              "--line-delay": `${distance * 60}ms`,
+              transform: "translateY(var(--y-offset)) translateZ(0)",
+              transitionProperty: "transform",
+              transitionDuration: "1200ms",
+              transitionDelay: "var(--line-delay)",
+              transitionTimingFunction: "cubic-bezier(0.25, 0.4, 0.25, 1)",
+              willChange: "transform",
             } as React.CSSProperties
 
             const textStyle: React.CSSProperties = {
               opacity: isActive ? 1 : 0.4,
               transform: `scale(${isActive ? 1 : 0.95}) translateZ(0)`,
-              filter: isActive ? 'blur(0px)' : 'blur(2px)',
-              transitionProperty: 'opacity, transform, filter, color',
-              transitionDuration: '500ms',
-              transitionTimingFunction: 'cubic-bezier(0.25, 0.1, 0.25, 1)',
-              willChange: 'opacity, transform',
+              filter: isActive ? "blur(0px)" : "blur(2px)",
+              transitionProperty: "opacity, transform, filter, color",
+              transitionDuration: "500ms",
+              transitionTimingFunction: "cubic-bezier(0.25, 0.1, 0.25, 1)",
+              willChange: "opacity, transform",
             }
 
             return (
@@ -169,20 +169,20 @@ export function LyricsView({
               >
                 <div
                   className={cn(
-                    'lyric-text origin-left cursor-pointer text-2xl font-semibold tracking-tight',
-                    isActive ? 'active text-white' : 'text-white/30',
+                    "lyric-text origin-left cursor-pointer font-semibold text-2xl tracking-tight",
+                    isActive ? "active text-white" : "text-white/30",
                   )}
                   style={textStyle}
                 >
-                  {line.bracketText && line.position === 'above' && (
+                  {line.bracketText && line.position === "above" && (
                     <div
                       className="mb-2 text-base text-white/50 first-letter:uppercase"
                       style={{
                         opacity: isActive ? 0.8 : 0.4,
-                        transitionProperty: 'opacity',
-                        transitionDuration: '500ms',
+                        transitionProperty: "opacity",
+                        transitionDuration: "500ms",
                         transitionTimingFunction:
-                          'cubic-bezier(0.25, 0.1, 0.25, 1)',
+                          "cubic-bezier(0.25, 0.1, 0.25, 1)",
                       }}
                     >
                       {line.bracketText}
@@ -193,15 +193,15 @@ export function LyricsView({
                     {line.text}
                   </div>
 
-                  {line.bracketText && line.position !== 'above' && (
+                  {line.bracketText && line.position !== "above" && (
                     <div
                       className="mt-2 text-base text-white/50 first-letter:uppercase"
                       style={{
                         opacity: isActive ? 0.7 : 0.3,
-                        transitionProperty: 'opacity',
-                        transitionDuration: '500ms',
+                        transitionProperty: "opacity",
+                        transitionDuration: "500ms",
                         transitionTimingFunction:
-                          'cubic-bezier(0.25, 0.1, 0.25, 1)',
+                          "cubic-bezier(0.25, 0.1, 0.25, 1)",
                       }}
                     >
                       {line.bracketText}

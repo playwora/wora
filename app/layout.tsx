@@ -1,21 +1,21 @@
-'use client'
+"use client"
 
-import { Geist_Mono, Maven_Pro } from 'next/font/google'
-import { useEffect } from 'react'
-import TitleBar from '@/components/layout/title-bar'
-import { migrate } from '@/lib/db/migrate'
-import { db } from '@/lib/db/proxy'
-import { log } from '@/lib/logger'
-import './globals.css'
+import { Geist_Mono, Maven_Pro } from "next/font/google"
+import { useEffect } from "react"
+import TitleBar from "@/components/layout/title-bar"
+import { migrate } from "@/lib/db/migrate"
+import { db } from "@/lib/db/proxy"
+import { log } from "@/lib/logger"
+import "./globals.css"
 
 const mavenPro = Maven_Pro({
-  variable: '--font-maven-pro',
-  subsets: ['latin'],
+  variable: "--font-maven-pro",
+  subsets: ["latin"],
 })
 
 const geistMono = Geist_Mono({
-  variable: '--font-geist-mono',
-  subsets: ['latin'],
+  variable: "--font-geist-mono",
+  subsets: ["latin"],
 })
 
 export default function RootLayout({
@@ -24,16 +24,16 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   useEffect(() => {
-    db.run('SELECT 1')
+    db.run("SELECT 1")
       .then(async () => {
-        log('Database connection successful', 'info')
+        log("Database connection successful", "info")
         await migrate()
       })
       .catch((error) => {
-        log(`Database connection failed: ${error}`, 'error')
+        log(`Database connection failed: ${error}`, "error")
       })
 
-    new Audio('/startup.mp3').play()
+    new Audio("/startup.mp3").play()
   }, [])
 
   return (

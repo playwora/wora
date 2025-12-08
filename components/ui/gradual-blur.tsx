@@ -1,26 +1,26 @@
+import * as math from "mathjs"
 import React, {
-  CSSProperties,
+  type CSSProperties,
+  type PropsWithChildren,
   useEffect,
+  useMemo,
   useRef,
   useState,
-  useMemo,
-  PropsWithChildren,
-} from 'react'
-import * as math from 'mathjs'
+} from "react"
 
 type GradualBlurProps = PropsWithChildren<{
-  position?: 'top' | 'bottom' | 'left' | 'right'
+  position?: "top" | "bottom" | "left" | "right"
   strength?: number
   height?: string
   width?: string
   divCount?: number
   exponential?: boolean
   zIndex?: number
-  animated?: boolean | 'scroll'
+  animated?: boolean | "scroll"
   duration?: string
   easing?: string
   opacity?: number
-  curve?: 'linear' | 'bezier' | 'ease-in' | 'ease-out' | 'ease-in-out'
+  curve?: "linear" | "bezier" | "ease-in" | "ease-out" | "ease-in-out"
   responsive?: boolean
   mobileHeight?: string
   tabletHeight?: string
@@ -30,22 +30,22 @@ type GradualBlurProps = PropsWithChildren<{
   desktopWidth?: string
 
   preset?:
-    | 'top'
-    | 'bottom'
-    | 'left'
-    | 'right'
-    | 'subtle'
-    | 'intense'
-    | 'smooth'
-    | 'sharp'
-    | 'header'
-    | 'footer'
-    | 'sidebar'
-    | 'page-header'
-    | 'page-footer'
+    | "top"
+    | "bottom"
+    | "left"
+    | "right"
+    | "subtle"
+    | "intense"
+    | "smooth"
+    | "sharp"
+    | "header"
+    | "footer"
+    | "sidebar"
+    | "page-header"
+    | "page-footer"
   gpuOptimized?: boolean
   hoverIntensity?: number
-  target?: 'parent' | 'page'
+  target?: "parent" | "page"
 
   onAnimationComplete?: () => void
   className?: string
@@ -53,49 +53,49 @@ type GradualBlurProps = PropsWithChildren<{
 }>
 
 const DEFAULT_CONFIG: Partial<GradualBlurProps> = {
-  position: 'bottom',
+  position: "bottom",
   strength: 2,
-  height: '6rem',
+  height: "6rem",
   divCount: 5,
   exponential: false,
   zIndex: 1000,
   animated: false,
-  duration: '0.3s',
-  easing: 'ease-out',
+  duration: "0.3s",
+  easing: "ease-out",
   opacity: 1,
-  curve: 'linear',
+  curve: "linear",
   responsive: false,
-  target: 'parent',
-  className: '',
+  target: "parent",
+  className: "",
   style: {},
 }
 
 const PRESETS: Record<string, Partial<GradualBlurProps>> = {
-  top: { position: 'top', height: '6rem' },
-  bottom: { position: 'bottom', height: '6rem' },
-  left: { position: 'left', height: '6rem' },
-  right: { position: 'right', height: '6rem' },
+  top: { position: "top", height: "6rem" },
+  bottom: { position: "bottom", height: "6rem" },
+  left: { position: "left", height: "6rem" },
+  right: { position: "right", height: "6rem" },
 
-  subtle: { height: '4rem', strength: 1, opacity: 0.8, divCount: 3 },
-  intense: { height: '10rem', strength: 4, divCount: 8, exponential: true },
+  subtle: { height: "4rem", strength: 1, opacity: 0.8, divCount: 3 },
+  intense: { height: "10rem", strength: 4, divCount: 8, exponential: true },
 
-  smooth: { height: '8rem', curve: 'bezier', divCount: 10 },
-  sharp: { height: '5rem', curve: 'linear', divCount: 4 },
+  smooth: { height: "8rem", curve: "bezier", divCount: 10 },
+  sharp: { height: "5rem", curve: "linear", divCount: 4 },
 
-  header: { position: 'top', height: '8rem', curve: 'ease-out' },
-  footer: { position: 'bottom', height: '8rem', curve: 'ease-out' },
-  sidebar: { position: 'left', height: '6rem', strength: 2.5 },
+  header: { position: "top", height: "8rem", curve: "ease-out" },
+  footer: { position: "bottom", height: "8rem", curve: "ease-out" },
+  sidebar: { position: "left", height: "6rem", strength: 2.5 },
 
-  'page-header': {
-    position: 'top',
-    height: '10rem',
-    target: 'page',
+  "page-header": {
+    position: "top",
+    height: "10rem",
+    target: "page",
     strength: 3,
   },
-  'page-footer': {
-    position: 'bottom',
-    height: '10rem',
-    target: 'page',
+  "page-footer": {
+    position: "bottom",
+    height: "10rem",
+    target: "page",
     strength: 3,
   },
 }
@@ -103,9 +103,9 @@ const PRESETS: Record<string, Partial<GradualBlurProps>> = {
 const CURVE_FUNCTIONS: Record<string, (p: number) => number> = {
   linear: (p) => p,
   bezier: (p) => p * p * (3 - 2 * p),
-  'ease-in': (p) => p * p,
-  'ease-out': (p) => 1 - Math.pow(1 - p, 2),
-  'ease-in-out': (p) => (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2),
+  "ease-in": (p) => p * p,
+  "ease-out": (p) => 1 - (1 - p) ** 2,
+  "ease-in-out": (p) => (p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2),
 }
 
 const mergeConfigs = (
@@ -116,12 +116,12 @@ const mergeConfigs = (
 
 const getGradientDirection = (position: string): string => {
   const directions: Record<string, string> = {
-    top: 'to top',
-    bottom: 'to bottom',
-    left: 'to left',
-    right: 'to right',
+    top: "to top",
+    bottom: "to bottom",
+    left: "to left",
+    right: "to right",
   }
-  return directions[position] || 'to bottom'
+  return directions[position] || "to bottom"
 }
 
 const debounce = <T extends (...a: unknown[]) => void>(fn: T, wait: number) => {
@@ -135,7 +135,7 @@ const debounce = <T extends (...a: unknown[]) => void>(fn: T, wait: number) => {
 const useResponsiveDimension = (
   responsive: boolean | undefined,
   config: Partial<GradualBlurProps>,
-  key: 'height' | 'width',
+  key: "height" | "width",
 ) => {
   const [val, setVal] = useState<string | undefined>(
     config[key] as string | undefined,
@@ -148,7 +148,7 @@ const useResponsiveDimension = (
       const w = window.innerWidth
       let v = config[key] as string | undefined
 
-      if (key === 'height') {
+      if (key === "height") {
         const mobile = config.mobileHeight
         const tablet = config.tabletHeight
         const desktop = config.desktopHeight
@@ -169,8 +169,8 @@ const useResponsiveDimension = (
 
     const deb = debounce(calc, 100)
     calc()
-    window.addEventListener('resize', deb)
-    return () => window.removeEventListener('resize', deb)
+    window.addEventListener("resize", deb)
+    return () => window.removeEventListener("resize", deb)
   }, [responsive, config, key])
 
   return responsive ? val : (config[key] as string | undefined)
@@ -216,17 +216,17 @@ const GradualBlur: React.FC<GradualBlurProps> = (props) => {
   const responsiveHeight = useResponsiveDimension(
     config.responsive,
     config,
-    'height',
+    "height",
   )
   const responsiveWidth = useResponsiveDimension(
     config.responsive,
     config,
-    'width',
+    "width",
   )
 
   const isVisible = useIntersectionObserver(
     containerRef,
-    config.animated === 'scroll',
+    config.animated === "scroll",
   )
 
   const blurDivs = useMemo(() => {
@@ -265,10 +265,10 @@ const GradualBlur: React.FC<GradualBlurProps> = (props) => {
         maskImage: `linear-gradient(${direction}, ${gradient})`,
         WebkitMaskImage: `linear-gradient(${direction}, ${gradient})`,
         backdropFilter: `blur(${blurValue.toFixed(3)}rem)`,
-        willChange: 'filter,transform',
+        willChange: "filter,transform",
         opacity: config.opacity,
         transition:
-          config.animated && config.animated !== 'scroll'
+          config.animated && config.animated !== "scroll"
             ? `backdrop-filter ${config.duration} ${config.easing}`
             : undefined,
       }
@@ -280,13 +280,13 @@ const GradualBlur: React.FC<GradualBlurProps> = (props) => {
   }, [config, isHovered])
 
   const containerStyle: CSSProperties = useMemo(() => {
-    const isVertical = ['top', 'bottom'].includes(config.position)
-    const isHorizontal = ['left', 'right'].includes(config.position)
-    const isPageTarget = config.target === 'page'
+    const isVertical = ["top", "bottom"].includes(config.position)
+    const isHorizontal = ["left", "right"].includes(config.position)
+    const isPageTarget = config.target === "page"
 
     const baseStyle: CSSProperties = {
-      position: isPageTarget ? 'fixed' : 'absolute',
-      pointerEvents: config.hoverIntensity ? 'auto' : 'none',
+      position: isPageTarget ? "fixed" : "absolute",
+      pointerEvents: config.hoverIntensity ? "auto" : "none",
       opacity: isVisible ? 1 : 0,
       transition: config.animated
         ? `opacity ${config.duration} ${config.easing}`
@@ -297,15 +297,15 @@ const GradualBlur: React.FC<GradualBlurProps> = (props) => {
 
     if (isVertical) {
       baseStyle.height = responsiveHeight
-      baseStyle.width = responsiveWidth || '100%'
-      if (config.position === 'top') baseStyle.top = 0
+      baseStyle.width = responsiveWidth || "100%"
+      if (config.position === "top") baseStyle.top = 0
       else baseStyle.bottom = 0
       baseStyle.left = 0
       baseStyle.right = 0
     } else if (isHorizontal) {
       baseStyle.width = responsiveWidth || responsiveHeight
-      baseStyle.height = '100%'
-      if (config.position === 'left') baseStyle.left = 0
+      baseStyle.height = "100%"
+      if (config.position === "left") baseStyle.left = 0
       else baseStyle.right = 0
       baseStyle.top = 0
       baseStyle.bottom = 0
@@ -316,7 +316,7 @@ const GradualBlur: React.FC<GradualBlurProps> = (props) => {
 
   const { hoverIntensity, animated, onAnimationComplete, duration } = config
   useEffect(() => {
-    if (isVisible && animated === 'scroll' && onAnimationComplete) {
+    if (isVisible && animated === "scroll" && onAnimationComplete) {
       const t = setTimeout(
         () => onAnimationComplete(),
         parseFloat(duration) * 1000,
@@ -329,7 +329,7 @@ const GradualBlur: React.FC<GradualBlurProps> = (props) => {
     <div
       ref={containerRef}
       className={`gradual-blur relative isolate ${
-        config.target === 'page' ? 'gradual-blur-page' : 'gradual-blur-parent'
+        config.target === "page" ? "gradual-blur-page" : "gradual-blur-parent"
       } ${config.className}`}
       style={containerStyle}
       onMouseEnter={hoverIntensity ? () => setIsHovered(true) : undefined}
@@ -349,20 +349,20 @@ type GradualBlurComponent = React.MemoExoticComponent<
 }
 
 const GradualBlurMemo = React.memo(GradualBlur) as GradualBlurComponent
-GradualBlurMemo.displayName = 'GradualBlur'
+GradualBlurMemo.displayName = "GradualBlur"
 GradualBlurMemo.PRESETS = PRESETS
 GradualBlurMemo.CURVE_FUNCTIONS = CURVE_FUNCTIONS
 export default GradualBlurMemo
 
 const injectStyles = () => {
-  if (typeof document === 'undefined') return
-  const id = 'gradual-blur-styles'
+  if (typeof document === "undefined") return
+  const id = "gradual-blur-styles"
   if (document.getElementById(id)) return
-  const el = document.createElement('style')
+  const el = document.createElement("style")
   el.id = id
   el.textContent = `.gradual-blur{pointer-events:none;transition:opacity .3s ease-out}.gradual-blur-inner{pointer-events:none}`
   document.head.appendChild(el)
 }
-if (typeof document !== 'undefined') {
+if (typeof document !== "undefined") {
   injectStyles()
 }

@@ -19,6 +19,12 @@
     "enabled": true,
     "rules": {
       "recommended": true,
+      "correctness": {
+        "noUnusedImports": {
+          "level": "warn",
+          "fix": "safe"
+        }
+      },
       "nursery": {
         "useSortedClasses": {
           "fix": "safe",
@@ -36,13 +42,13 @@
   },
   "javascript": {
     "formatter": {
+      "quoteStyle": "double",
       "jsxQuoteStyle": "double",
-      "quoteProperties": "asNeeded",
+      "quoteProperties": "preserve",
       "trailingCommas": "all",
       "semicolons": "asNeeded",
       "arrowParentheses": "always",
       "bracketSameLine": false,
-      "quoteStyle": "single",
       "attributePosition": "auto",
       "bracketSpacing": true
     }
