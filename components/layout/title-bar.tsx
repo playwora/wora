@@ -1,4 +1,4 @@
-import Image from "next/image"
+import Image from "next/image";
 
 export default function TitleBar() {
   return (
@@ -12,5 +12,5 @@ export default function TitleBar() {
       />
       <span className="text-xs">Wora</span>
     </div>
-  )
+  );
 }

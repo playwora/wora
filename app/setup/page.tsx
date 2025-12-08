@@ -1,24 +1,24 @@
-"use client"
+"use client";
 
-import { HugeiconsIcon } from "@hugeicons/react"
-import { Loading03Icon } from "@hugeicons-pro/core-solid-rounded"
+import { HugeiconsIcon } from "@hugeicons/react";
+import { Loading03Icon } from "@hugeicons-pro/core-solid-rounded";
 import {
   FolderMusicIcon,
   LastFmIcon,
-} from "@hugeicons-pro/core-twotone-rounded"
-import { open } from "@tauri-apps/plugin-dialog"
-import { format } from "date-fns"
-import { AnimatePresence, motion } from "motion/react"
-import Image from "next/image"
-import { useState } from "react"
-import { Button } from "@/components/ui/button"
-import { Slider } from "@/components/ui/slider"
-import Threads from "@/components/ui/threads"
-import { scan } from "@/lib/scan"
-import { cn } from "@/lib/utils"
+} from "@hugeicons-pro/core-twotone-rounded";
+import { open } from "@tauri-apps/plugin-dialog";
+import { format } from "date-fns";
+import { AnimatePresence, motion } from "motion/react";
+import Image from "next/image";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Slider } from "@/components/ui/slider";
+import Threads from "@/components/ui/threads";
+import { scan } from "@/lib/scan";
+import { cn } from "@/lib/utils";
 
 export default function Page() {
-  const [isLoading, setIsLoading] = useState(false)
+  const [isLoading, setIsLoading] = useState(false);
 
   return (
     <div className="relative h-dvh">
@@ -48,14 +48,14 @@ export default function Page() {
           <Button
             disabled={isLoading}
             onClick={async () => {
-              setIsLoading(true)
+              setIsLoading(true);
               const folder = await open({
                 title: "Select Library Folder",
                 multiple: false,
                 directory: true,
-              })
-              if (folder) await scan(folder as string)
-              setIsLoading(false)
+              });
+              if (folder) await scan(folder as string);
+              setIsLoading(false);
             }}
           >
             <AnimatePresence mode="wait">
@@ -108,5 +108,5 @@ export default function Page() {
         </span>
       </div>
     </div>
-  )
+  );
 }

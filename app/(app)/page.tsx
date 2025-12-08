@@ -1,30 +1,30 @@
-"use client"
+"use client";
 
-import Image from "next/image"
-import { useEffect, useState } from "react"
-import { commands } from "@/bindings"
-import { db } from "@/lib/db/proxy"
-import { albums } from "@/lib/db/schema"
+import Image from "next/image";
+import { useEffect, useState } from "react";
+import { commands } from "@/bindings";
+import { db } from "@/lib/db/proxy";
+import { albums } from "@/lib/db/schema";
 
 interface Album {
-  id: number
-  name: string | null
-  artist: string | null
-  cover: string | null
-  year: number | null
+  id: number;
+  name: string | null;
+  artist: string | null;
+  cover: string | null;
+  year: number | null;
 }
 
 export default function Home() {
-  const [albumss, setAlbumss] = useState<Album[]>([])
+  const [albumss, setAlbumss] = useState<Album[]>([]);
   useEffect(() => {
     db.select()
       .from(albums)
       .then((res) => {
-        console.log("Albums fetched")
-        console.log(res)
-        setAlbumss(res)
-      })
-  }, [])
+        console.log("Albums fetched");
+        console.log(res);
+        setAlbumss(res);
+      });
+  }, []);
 
   return (
     <div className="flex w-full flex-col gap-10 py-16">
@@ -35,7 +35,7 @@ export default function Home() {
             tabIndex={0}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault()
+                e.preventDefault();
               }
             }}
             onClick={async () => {
@@ -44,8 +44,8 @@ export default function Home() {
                   "/Volumes/Aaryan's USB/FLACs/Life in a Metro/01 In Dino.flac",
                 ])
                 .then((response) => {
-                  console.log(response.status)
-                })
+                  console.log(response.status);
+                });
             }}
           >
             <div className="relative aspect-square size-56 cursor-pointer">
@@ -71,5 +71,5 @@ export default function Home() {
         ))}
       </div>
     </div>
-  )
+  );
 }

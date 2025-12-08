@@ -1,8 +1,8 @@
-"use client"
+"use client";
 
-import * as SliderPrimitive from "@radix-ui/react-slider"
-import type * as React from "react"
-import { cn } from "@/lib/utils"
+import * as SliderPrimitive from "@radix-ui/react-slider";
+import type * as React from "react";
+import { cn } from "@/lib/utils";
 
 function Slider({
   className,
@@ -41,7 +41,7 @@ function Slider({
         />
       </SliderPrimitive.Track>
     </SliderPrimitive.Root>
-  )
+  );
 }
 
-export { Slider }
+export { Slider };

@@ -1,17 +1,17 @@
-"use client"
+"use client";
 
-import * as ScrollAreaPrimitive from "@radix-ui/react-scroll-area"
-import * as React from "react"
+import * as ScrollAreaPrimitive from "@radix-ui/react-scroll-area";
+import * as React from "react";
 
-import { cn } from "@/lib/utils"
-import GradualBlurMemo from "./gradual-blur"
+import { cn } from "@/lib/utils";
+import GradualBlurMemo from "./gradual-blur";
 
 type ScrollAreaProps = React.ComponentPropsWithoutRef<
   typeof ScrollAreaPrimitive.Root
 > & {
-  blur?: boolean
-  hidethumb?: boolean
-}
+  blur?: boolean;
+  hidethumb?: boolean;
+};
 
 const ScrollArea = React.forwardRef<
   React.ComponentRef<typeof ScrollAreaPrimitive.Root>,
@@ -57,15 +57,15 @@ const ScrollArea = React.forwardRef<
         </>
       )}
     </ScrollAreaPrimitive.Root>
-  )
-})
-ScrollArea.displayName = ScrollAreaPrimitive.Root.displayName
+  );
+});
+ScrollArea.displayName = ScrollAreaPrimitive.Root.displayName;
 
 type ScrollBarProps = React.ComponentPropsWithoutRef<
   typeof ScrollAreaPrimitive.ScrollAreaScrollbar
 > & {
-  hidethumb?: boolean
-}
+  hidethumb?: boolean;
+};
 
 const ScrollBar = React.forwardRef<
   React.ComponentRef<typeof ScrollAreaPrimitive.ScrollAreaScrollbar>,
@@ -94,7 +94,7 @@ const ScrollBar = React.forwardRef<
       )}
     </ScrollAreaPrimitive.ScrollAreaScrollbar>
   ),
-)
-ScrollBar.displayName = ScrollAreaPrimitive.ScrollAreaScrollbar.displayName
+);
+ScrollBar.displayName = ScrollAreaPrimitive.ScrollAreaScrollbar.displayName;
 
-export { ScrollArea, ScrollBar }
+export { ScrollArea, ScrollBar };

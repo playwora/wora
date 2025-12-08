@@ -1,11 +1,11 @@
-import { relations } from "drizzle-orm"
+import { relations } from "drizzle-orm";
 import {
   integer,
   sqliteTable as table,
   text,
   uniqueIndex,
-} from "drizzle-orm/sqlite-core"
-import { songs } from "./songs"
+} from "drizzle-orm/sqlite-core";
+import { songs } from "./songs";
 
 export const albums = table(
   "albums",
@@ -22,8 +22,8 @@ export const albums = table(
       t.artist,
     ),
   }),
-)
+);
 
 export const albumRelations = relations(albums, ({ many }) => ({
   songs: many(songs),
-}))
+}));

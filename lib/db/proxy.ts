@@ -1,20 +1,20 @@
-import { drizzle } from "drizzle-orm/sqlite-proxy"
-import Database, { QueryResult } from "@tauri-apps/plugin-sql"
-import * as schema from "@/lib/db/schema"
-import { log } from "@/lib/logger"
+import Database, { type QueryResult } from "@tauri-apps/plugin-sql";
+import { drizzle } from "drizzle-orm/sqlite-proxy";
+import * as schema from "@/lib/db/schema";
+import { log } from "@/lib/logger";
 
 /**
  * Represents the result of a SELECT query.
  */
 export type SelectQueryResult = {
-  [key: string]: QueryResult
-}
+  [key: string]: QueryResult;
+};
 
 /**
  * Loads the sqlite database via the Tauri Proxy.
  */
 export async function getDb() {
-  return await Database.load("sqlite:wora.db")
+  return await Database.load("sqlite:wora.db");
 }
 
 /**
@@ -22,32 +22,32 @@ export async function getDb() {
  */
 export const db = drizzle<typeof schema>(
   async (sql, params, method) => {
-    const sqlite = await getDb()
-    let rows: any = []
-    let results = []
+    const sqlite = await getDb();
+    let rows: any = [];
+    let results = [];
 
     if (isSelectQuery(sql) || hasReturning(sql)) {
       rows = await sqlite.select(sql, params).catch((e) => {
-        log(`SQL Error: ${e}`, "error")
-        return []
-      })
+        log(`SQL Error: ${e}`, "error");
+        return [];
+      });
     } else {
       rows = await sqlite.execute(sql, params).catch((e) => {
-        log(`SQL Error: ${e}`, "error")
-        return []
-      })
-      return { rows: [] }
+        log(`SQL Error: ${e}`, "error");
+        return [];
+      });
+      return { rows: [] };
     }
 
     rows = rows.map((row: any) => {
-      return Object.values(row)
-    })
+      return Object.values(row);
+    });
 
-    results = method === "all" ? rows : rows[0]
-    return { rows: results }
+    results = method === "all" ? rows : rows[0];
+    return { rows: results };
   },
-  { schema: schema },
-)
+  { schema: schema }
+);
 
 /**
  * Checks if the given SQL query is a SELECT query.
@@ -55,8 +55,8 @@ export const db = drizzle<typeof schema>(
  * @returns True if the query is a SELECT query, false otherwise.
  */
 function isSelectQuery(sql: string): boolean {
-  const selectRegex = /^\s*SELECT\b/i
-  return selectRegex.test(sql)
+  const selectRegex = /^\s*SELECT\b/i;
+  return selectRegex.test(sql);
 }
 
 /**
@@ -65,5 +65,5 @@ function isSelectQuery(sql: string): boolean {
  * @returns True if the query has RETURNING clause, false otherwise.
  */
 function hasReturning(sql: string): boolean {
-  return /\bRETURNING\b/i.test(sql)
+  return /\bRETURNING\b/i.test(sql);
 }

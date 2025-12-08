@@ -38,4 +38,4 @@ CREATE TABLE \`playlists\` (
 --> statement-breakpoint
 CREATE UNIQUE INDEX \`playlists_name_unique\` ON \`playlists\` (\`name\`);`,
   },
-] as const
+] as const;

@@ -5,26 +5,26 @@
 export const commands = {
   async read(paths: string[]): Promise<Result<TrackMetadata[], string>> {
     try {
-      return { status: "ok", data: await TAURI_INVOKE("read", { paths }) }
+      return { status: "ok", data: await TAURI_INVOKE("read", { paths }) };
     } catch (e) {
-      if (e instanceof Error) throw e
-      else return { status: "error", error: e as any }
+      if (e instanceof Error) throw e;
+      else return { status: "error", error: e as any };
     }
   },
   async play(): Promise<Result<string, string>> {
     try {
-      return { status: "ok", data: await TAURI_INVOKE("play") }
+      return { status: "ok", data: await TAURI_INVOKE("play") };
     } catch (e) {
-      if (e instanceof Error) throw e
-      else return { status: "error", error: e as any }
+      if (e instanceof Error) throw e;
+      else return { status: "error", error: e as any };
     }
   },
   async pause(): Promise<Result<string, string>> {
     try {
-      return { status: "ok", data: await TAURI_INVOKE("pause") }
+      return { status: "ok", data: await TAURI_INVOKE("pause") };
     } catch (e) {
-      if (e instanceof Error) throw e
-      else return { status: "error", error: e as any }
+      if (e instanceof Error) throw e;
+      else return { status: "error", error: e as any };
     }
   },
   async metadata(
@@ -35,37 +35,37 @@ export const commands = {
       return {
         status: "ok",
         data: await TAURI_INVOKE("metadata", { path, cover }),
-      }
+      };
     } catch (e) {
-      if (e instanceof Error) throw e
-      else return { status: "error", error: e as any }
+      if (e instanceof Error) throw e;
+      else return { status: "error", error: e as any };
     }
   },
   async seek(seekTime: number): Promise<Result<string, string>> {
     try {
-      return { status: "ok", data: await TAURI_INVOKE("seek", { seekTime }) }
+      return { status: "ok", data: await TAURI_INVOKE("seek", { seekTime }) };
     } catch (e) {
-      if (e instanceof Error) throw e
-      else return { status: "error", error: e as any }
+      if (e instanceof Error) throw e;
+      else return { status: "error", error: e as any };
     }
   },
   async position(): Promise<Result<number, string>> {
     try {
-      return { status: "ok", data: await TAURI_INVOKE("position") }
+      return { status: "ok", data: await TAURI_INVOKE("position") };
     } catch (e) {
-      if (e instanceof Error) throw e
-      else return { status: "error", error: e as any }
+      if (e instanceof Error) throw e;
+      else return { status: "error", error: e as any };
     }
   },
   async append(paths: string[]): Promise<Result<string, string>> {
     try {
-      return { status: "ok", data: await TAURI_INVOKE("append", { paths }) }
+      return { status: "ok", data: await TAURI_INVOKE("append", { paths }) };
     } catch (e) {
-      if (e instanceof Error) throw e
-      else return { status: "error", error: e as any }
+      if (e instanceof Error) throw e;
+      else return { status: "error", error: e as any };
     }
   },
-}
+};
 
 /** user-defined events **/
 
@@ -73,44 +73,44 @@ export const commands = {
 
 /** user-defined types **/
 
-export type AlbumTags = { name: string; artist: string; year: number }
+export type AlbumTags = { name: string; artist: string; year: number };
 export type FileTags = {
-  path: string
-  duration: number
-  bit_depth: number
-  sample_rate: number
-}
-export type MusicTags = { title: string; artist: string; album: AlbumTags }
+  path: string;
+  duration: number;
+  bit_depth: number;
+  sample_rate: number;
+};
+export type MusicTags = { title: string; artist: string; album: AlbumTags };
 export type TrackMetadata = {
-  file: FileTags[]
-  tags: MusicTags[]
-  cover: string | null
-}
+  file: FileTags[];
+  tags: MusicTags[];
+  cover: string | null;
+};
 
 /** tauri-specta globals **/
 
 import {
   invoke as TAURI_INVOKE,
   Channel as TAURI_CHANNEL,
-} from "@tauri-apps/api/core"
-import * as TAURI_API_EVENT from "@tauri-apps/api/event"
-import { type WebviewWindow as __WebviewWindow__ } from "@tauri-apps/api/webviewWindow"
+} from "@tauri-apps/api/core";
+import * as TAURI_API_EVENT from "@tauri-apps/api/event";
+import { type WebviewWindow as __WebviewWindow__ } from "@tauri-apps/api/webviewWindow";
 
 type __EventObj__<T> = {
   listen: (
     cb: TAURI_API_EVENT.EventCallback<T>,
-  ) => ReturnType<typeof TAURI_API_EVENT.listen<T>>
+  ) => ReturnType<typeof TAURI_API_EVENT.listen<T>>;
   once: (
     cb: TAURI_API_EVENT.EventCallback<T>,
-  ) => ReturnType<typeof TAURI_API_EVENT.once<T>>
+  ) => ReturnType<typeof TAURI_API_EVENT.once<T>>;
   emit: null extends T
     ? (payload?: T) => ReturnType<typeof TAURI_API_EVENT.emit>
-    : (payload: T) => ReturnType<typeof TAURI_API_EVENT.emit>
-}
+    : (payload: T) => ReturnType<typeof TAURI_API_EVENT.emit>;
+};
 
 export type Result<T, E> =
   | { status: "ok"; data: T }
-  | { status: "error"; error: E }
+  | { status: "error"; error: E };
 
 function __makeEvents__<T extends Record<string, any>>(
   mappings: Record<keyof T, string>,
@@ -118,12 +118,12 @@ function __makeEvents__<T extends Record<string, any>>(
   return new Proxy(
     {} as unknown as {
       [K in keyof T]: __EventObj__<T[K]> & {
-        (handle: __WebviewWindow__): __EventObj__<T[K]>
-      }
+        (handle: __WebviewWindow__): __EventObj__<T[K]>;
+      };
     },
     {
       get: (_, event) => {
-        const name = mappings[event as keyof T]
+        const name = mappings[event as keyof T];
 
         return new Proxy((() => {}) as any, {
           apply: (_, __, [window]: [__WebviewWindow__]) => ({
@@ -134,15 +134,15 @@ function __makeEvents__<T extends Record<string, any>>(
           get: (_, command: keyof __EventObj__<any>) => {
             switch (command) {
               case "listen":
-                return (arg: any) => TAURI_API_EVENT.listen(name, arg)
+                return (arg: any) => TAURI_API_EVENT.listen(name, arg);
               case "once":
-                return (arg: any) => TAURI_API_EVENT.once(name, arg)
+                return (arg: any) => TAURI_API_EVENT.once(name, arg);
               case "emit":
-                return (arg: any) => TAURI_API_EVENT.emit(name, arg)
+                return (arg: any) => TAURI_API_EVENT.emit(name, arg);
             }
           },
-        })
+        });
       },
     },
-  )
+  );
 }

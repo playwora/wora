@@ -1,29 +1,29 @@
-"use client"
+"use client";
 
-import { HugeiconsIcon } from "@hugeicons/react"
+import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Home01Icon as Home01SolidIcon,
   MusicNoteSquare01Icon as MusicNoteSquare01SolidIcon,
   Playlist02Icon as Playlist02SolidIcon,
   SearchVisualIcon as SearchVisualSolidIcon,
   Vynil03Icon as Vynil03SolidIcon,
-} from "@hugeicons-pro/core-solid-rounded"
+} from "@hugeicons-pro/core-solid-rounded";
 import {
   Home01Icon,
   MusicNoteSquare01Icon,
   Playlist02Icon,
   SearchVisualIcon,
   Vynil03Icon,
-} from "@hugeicons-pro/core-stroke-rounded"
-import Image from "next/image"
-import Link from "next/link"
-import { usePathname } from "next/navigation"
+} from "@hugeicons-pro/core-stroke-rounded";
+import Image from "next/image";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
-} from "@/components/ui/tooltip"
-import { cn } from "@/lib/utils"
+} from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 
 const pages = [
   {
@@ -74,10 +74,10 @@ const pages = [
     label: "Albums",
     href: "/albums",
   },
-]
+];
 
 function Sidebar() {
-  const current = usePathname()
+  const current = usePathname();
 
   return (
     <div className="flex h-full min-w-24 flex-col items-center justify-center gap-16">
@@ -113,7 +113,7 @@ function Sidebar() {
         ))}
       </div>
     </div>
-  )
+  );
 }
 
-export { Sidebar }
+export { Sidebar };

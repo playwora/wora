@@ -1,94 +1,94 @@
-import { HugeiconsIcon } from "@hugeicons/react"
+import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Backward02Icon,
   Forward02Icon,
   PauseIcon,
   PlayIcon,
-} from "@hugeicons-pro/core-solid-standard"
-import { HeartAddIcon, ShuffleIcon } from "@hugeicons-pro/core-stroke-rounded"
+} from "@hugeicons-pro/core-solid-standard";
+import { HeartAddIcon, ShuffleIcon } from "@hugeicons-pro/core-stroke-rounded";
 import {
   AiMicIcon,
   InformationCircleIcon,
   Menu03Icon,
   VolumeHighIcon,
   WaveTriangleIcon,
-} from "@hugeicons-pro/core-twotone-rounded"
-import { listen } from "@tauri-apps/api/event"
-import Image from "next/image"
-import { useEffect, useState } from "react"
+} from "@hugeicons-pro/core-twotone-rounded";
+import { listen } from "@tauri-apps/api/event";
+import Image from "next/image";
+import { useEffect, useState } from "react";
 import {
   commands,
   type FileTags,
   type MusicTags,
   type TrackMetadata,
-} from "@/bindings"
-import { Slider } from "@/components/ui/slider"
-import { fetchLyrics } from "@/lib/lyrics"
-import { cn, convertTime } from "@/lib/utils"
-import { ScrollArea } from "../ui/scroll-area"
-import { LyricsView } from "./lyrics"
+} from "@/bindings";
+import { Slider } from "@/components/ui/slider";
+import { fetchLyrics } from "@/lib/lyrics";
+import { cn, convertTime } from "@/lib/utils";
+import { ScrollArea } from "../ui/scroll-area";
+import { LyricsView } from "./lyrics";
 
 function Player() {
   const [music, setMusic] = useState<MusicTags>({
     title: "--------",
     artist: "----",
     album: { name: "Unknown Album", artist: "Unknown Artist", year: 0 },
-  })
-  const [file, setFile] = useState<FileTags>()
-  const [cover, setCover] = useState<TrackMetadata["cover"]>(null)
-  const [position, setPosition] = useState(0)
-  const [playing, setPlaying] = useState(false)
+  });
+  const [file, setFile] = useState<FileTags>();
+  const [cover, setCover] = useState<TrackMetadata["cover"]>(null);
+  const [position, setPosition] = useState(0);
+  const [playing, setPlaying] = useState(false);
   const [lyrics, setLyrics] = useState<
     | {
-        type: string
-        lyrics: string | undefined
+        type: string;
+        lyrics: string | undefined;
       }
     | undefined
-  >(undefined)
+  >(undefined);
 
   useEffect(() => {
-    let unlisten: (() => void) | undefined
-    ;(async () => {
+    let unlisten: (() => void) | undefined;
+    (async () => {
       unlisten = await listen<{ path: string }>(
         "track-change",
         async (response) => {
-          const metadata = await commands.metadata(response.payload.path, true)
+          const metadata = await commands.metadata(response.payload.path, true);
           if (metadata.status === "ok") {
-            setLyrics(undefined)
-            setFile(metadata.data.file[0])
-            setCover(metadata.data.cover)
-            setMusic(metadata.data.tags[0])
-            setPlaying(true)
+            setLyrics(undefined);
+            setFile(metadata.data.file[0]);
+            setCover(metadata.data.cover);
+            setMusic(metadata.data.tags[0]);
+            setPlaying(true);
             const lyrics = await fetchLyrics(
               metadata.data.tags[0],
               metadata.data.file[0].duration,
-            )
-            setLyrics(lyrics)
+            );
+            setLyrics(lyrics);
           }
         },
-      )
-    })()
+      );
+    })();
 
     return () => {
-      unlisten?.()
-    }
-  }, [])
+      unlisten?.();
+    };
+  }, []);
 
   useEffect(() => {
-    if (!playing) return
+    if (!playing) return;
 
     const interval = setInterval(async () => {
-      const res = await commands.position()
-      if (res.status === "ok") setPosition(res.data)
-    }, 1000)
+      const res = await commands.position();
+      if (res.status === "ok") setPosition(res.data);
+    }, 1000);
 
-    return () => clearInterval(interval)
-  }, [playing])
+    return () => clearInterval(interval);
+  }, [playing]);
 
   const style = {
     player:
       "rounded-3xl wora-ts bg-foreground/10 flex p-3 flex items-center justify-between backdrop-blur-xl border border-b-2 border-foreground/5 gap-2 p-3",
-  }
+  };
 
   return (
     <>
@@ -161,15 +161,15 @@ function Player() {
                   if (playing) {
                     await commands.pause().then((response) => {
                       if (response.status === "ok") {
-                        setPlaying(false)
+                        setPlaying(false);
                       }
-                    })
+                    });
                   } else {
                     await commands.play().then((response) => {
                       if (response.status === "ok") {
-                        setPlaying(true)
+                        setPlaying(true);
                       }
-                    })
+                    });
                   }
                 }}
                 size={20}
@@ -189,16 +189,16 @@ function Player() {
               className="w-full"
               onValueChange={(v) => setPosition(v[0] ?? 0)}
               onValueCommit={async (v) => {
-                const target = v[0] ?? 0
-                setPosition(target)
-                await commands.seek(target)
+                const target = v[0] ?? 0;
+                setPosition(target);
+                await commands.seek(target);
               }}
             />
           </div>
         </div>
       </div>
     </>
-  )
+  );
 }
 
-export { Player }
+export { Player };

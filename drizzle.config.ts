@@ -1,4 +1,4 @@
-import { defineConfig } from "drizzle-kit"
+import { defineConfig } from "drizzle-kit";
 
 export default defineConfig({
   schema: "./lib/db/schema",
@@ -7,4 +7,4 @@ export default defineConfig({
     url: "sqlite:wora.db",
   },
   out: "./lib/db/migrations",
-})
+});
