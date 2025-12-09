@@ -21,6 +21,7 @@ export interface Line {
 interface LyricsViewProps {
   lyrics: string;
   currentTime: number;
+  onSeek?: (timeInSeconds: number) => void;
 }
 
 const LEAD_MS = 1000;
@@ -99,6 +100,8 @@ interface LyricLineProps {
   shouldAnimateTransform: boolean;
   yOffset: number;
   lineRef: (el: HTMLDivElement | null) => void;
+  onSeek?: (timeInSeconds: number) => void;
+  isUserScrolling: boolean;
 }
 
 const LyricLine = React.memo<LyricLineProps>(
@@ -110,6 +113,8 @@ const LyricLine = React.memo<LyricLineProps>(
     shouldAnimateTransform,
     yOffset,
     lineRef,
+    onSeek,
+    isUserScrolling,
   }) => {
     const distance = Math.abs(effectiveActiveIndex - index);
 
@@ -129,13 +134,17 @@ const LyricLine = React.memo<LyricLineProps>(
       () => ({
         opacity: isActive ? 1 : 0.4,
         transform: `scale(${isActive ? 1 : 0.95}) translateZ(0)`,
-        filter: isActive ? "blur(0px)" : "blur(2px)",
+        filter: isUserScrolling
+          ? "blur(0px)"
+          : isActive
+            ? "blur(0px)"
+            : "blur(2px)",
         transitionProperty: "opacity, transform, filter, color",
         transitionDuration: "800ms",
         transitionTimingFunction: "cubic-bezier(0.25, 0.1, 0.25, 1)",
         willChange: isActive ? "opacity, transform" : "auto",
       }),
-      [isActive],
+      [isActive, isUserScrolling],
     );
 
     const bracketStyle: React.CSSProperties = useMemo(
@@ -154,18 +163,47 @@ const LyricLine = React.memo<LyricLineProps>(
       [isActive, line.position],
     );
 
+    const handleSeek = useCallback(() => {
+      if (onSeek) {
+        onSeek(line.start / 1000);
+      }
+    }, [onSeek, line.start]);
+
+    const handleKeyDown = useCallback(
+      (e: React.KeyboardEvent) => {
+        if (onSeek && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          handleSeek();
+        }
+      },
+      [onSeek, handleSeek],
+    );
+
     return (
       <div
         ref={lineRef}
         className="lyric-line w-full origin-left text-left"
         style={lineStyle}
       >
-        <div
+        <button
+          type="button"
+          style={textStyle}
+          onClick={handleSeek}
+          onKeyDown={handleKeyDown}
+          disabled={!onSeek}
+          tabIndex={onSeek ? 0 : -1}
+          aria-label={
+            onSeek
+              ? `Seek to ${Math.floor(line.start / 1000)} seconds`
+              : undefined
+          }
           className={cn(
             "lyric-text origin-left font-semibold text-2xl tracking-tight",
             isActive ? "active text-white" : "text-white/30",
+            onSeek && "cursor-pointer hover:text-white/80",
+            "w-full border-0 bg-transparent p-0 text-left",
+            !onSeek && "cursor-default",
           )}
-          style={textStyle}
         >
           {line.bracketText && line.position === "above" && (
             <div
@@ -186,7 +224,7 @@ const LyricLine = React.memo<LyricLineProps>(
               {line.bracketText}
             </div>
           )}
-        </div>
+        </button>
       </div>
     );
   },
@@ -197,6 +235,7 @@ LyricLine.displayName = "LyricLine";
 export function LyricsView({
   lyrics: lyricsInput,
   currentTime,
+  onSeek,
 }: LyricsViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -410,6 +449,8 @@ export function LyricsView({
               lineRef={(el) => {
                 lineRefs.current[index] = el;
               }}
+              onSeek={onSeek}
+              isUserScrolling={isUserScrolling}
             />
           ))}
         </div>

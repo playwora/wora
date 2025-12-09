@@ -98,6 +98,12 @@ function Player() {
               <LyricsView
                 lyrics={lyrics?.lyrics}
                 currentTime={position * 1000}
+                onSeek={async (timeInSeconds) => {
+                  const response = await commands.seek(timeInSeconds);
+                  if (response.status === "ok") {
+                    setPosition(timeInSeconds);
+                  }
+                }}
               />
             ) : (
               <div className="flex h-full w-full flex-col items-center justify-center gap-2 py-[45vh]">
