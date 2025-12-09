@@ -111,7 +111,10 @@ const CURVE_FUNCTIONS: Record<string, (p: number) => number> = {
 const mergeConfigs = (
   ...configs: Partial<GradualBlurProps>[]
 ): Partial<GradualBlurProps> => {
-  return configs.reduce((acc, config) => ({ ...acc, ...config }), {});
+  return configs.reduce((acc, config) => {
+    Object.assign(acc, config);
+    return acc;
+  }, {});
 };
 
 const getGradientDirection = (position: string): string => {
@@ -327,6 +330,7 @@ const GradualBlur: React.FC<GradualBlurProps> = (props) => {
   }, [isVisible, animated, onAnimationComplete, duration]);
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: Visual hover effect only, not interactive
     <div
       ref={containerRef}
       className={`gradual-blur relative isolate ${

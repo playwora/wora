@@ -2,7 +2,7 @@ import Image from "next/image";
 
 export default function TitleBar() {
   return (
-    <div className="absolute top-0 z-999 mx-auto flex w-full items-center justify-center gap-2 py-4.5">
+    <div className="absolute top-0 z-999 mx-auto flex w-full items-center justify-center gap-2 py-4">
       <Image
         src="/wora.png"
         alt="Wora Logo"

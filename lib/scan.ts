@@ -30,10 +30,7 @@ export async function scan(dirPath: string): Promise<void> {
 
   await traverse(dirPath);
 
-  if (files.length === 0) {
-    console.log("no audio files found");
-    return;
-  }
+  if (files.length === 0) return;
 
   const metadata = await commands.read(files);
   if (metadata.status === "ok") {

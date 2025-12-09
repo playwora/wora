@@ -29,10 +29,11 @@ export default function Home() {
   return (
     <div className="flex w-full flex-col gap-10 py-16">
       <div className="grid w-full grid-cols-5 gap-10">
-        {albumss.map((album, index) => (
-          <div
-            key={index}
-            tabIndex={0}
+        {albumss.map((album) => (
+          <button
+            key={album.id}
+            type="button"
+            className="border-none bg-transparent p-0"
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
@@ -41,7 +42,7 @@ export default function Home() {
             onClick={async () => {
               await commands
                 .append([
-                  "/Volumes/Aaryan's USB/FLACs/Life in a Metro/01 In Dino.flac",
+                  "/Volumes/Aaryan's USB/FLACs/The Family Man/01. Dega Jaan (Music from the Amazon Original Series The Family Man).flac",
                 ])
                 .then((response) => {
                   console.log(response.status);
@@ -56,7 +57,7 @@ export default function Home() {
                 className="rounded-3xl"
                 unoptimized
               />
-              <div className="wora-ts absolute right-0 bottom-2 left-0 mx-2 w-1/2 flex-col items-center justify-start overflow-hidden rounded-2xl border border-foreground/5 border-b-2 bg-background/0 px-3 py-2 backdrop-blur-lg">
+              <div className="wora-ts absolute right-0 bottom-2 left-0 mx-2 w-1/2 flex-col items-start justify-start overflow-hidden rounded-2xl border border-foreground/5 border-b-2 bg-background/0 px-3 py-2 text-left backdrop-blur-lg">
                 <div className="mask-r-from-70% w-full">
                   <p className="text-nowrap text-foreground text-xs">
                     {album.name}
@@ -67,7 +68,7 @@ export default function Home() {
                 </div>
               </div>
             </div>
-          </div>
+          </button>
         ))}
       </div>
     </div>

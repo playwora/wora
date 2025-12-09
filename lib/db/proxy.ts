@@ -23,6 +23,7 @@ export async function getDb() {
 export const db = drizzle<typeof schema>(
   async (sql, params, method) => {
     const sqlite = await getDb();
+    // biome-ignore lint/suspicious/noExplicitAny: Rows are expected to be any
     let rows: any = [];
     let results = [];
 
@@ -39,6 +40,7 @@ export const db = drizzle<typeof schema>(
       return { rows: [] };
     }
 
+    // biome-ignore lint/suspicious/noExplicitAny: Rows are expected to be any
     rows = rows.map((row: any) => {
       return Object.values(row);
     });
@@ -46,7 +48,7 @@ export const db = drizzle<typeof schema>(
     results = method === "all" ? rows : rows[0];
     return { rows: results };
   },
-  { schema: schema }
+  { schema: schema },
 );
 
 /**

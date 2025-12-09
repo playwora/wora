@@ -133,7 +133,6 @@ impl PlayerHandle {
                                         },
                                     )
                                     .unwrap();
-                                println!("track changed: {}", track_path);
                             }));
                             sink.append(cb);
 

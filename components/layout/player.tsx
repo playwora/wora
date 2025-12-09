@@ -25,7 +25,6 @@ import {
 import { Slider } from "@/components/ui/slider";
 import { fetchLyrics } from "@/lib/lyrics";
 import { cn, convertTime } from "@/lib/utils";
-import { ScrollArea } from "../ui/scroll-area";
 import { LyricsView } from "./lyrics";
 
 function Player() {
@@ -94,10 +93,7 @@ function Player() {
     <>
       <div className="absolute right-10 bottom-10 z-999 mx-auto flex w-full max-w-[24%] flex-col gap-2">
         <div className={style.player}>
-          <ScrollArea
-            hidethumb
-            className={cn("mask-y-from-80% h-[calc(100vh-110px)] w-full")}
-          >
+          <div className={cn("mask-y-from-70% h-[calc(100vh-110px)] w-full")}>
             {lyrics?.lyrics ? (
               <LyricsView
                 lyrics={lyrics?.lyrics}
@@ -111,7 +107,7 @@ function Player() {
                 </p>
               </div>
             )}
-          </ScrollArea>
+          </div>
         </div>
       </div>
       <div className="absolute right-0 bottom-10 left-0 z-999 mx-auto flex max-w-[45%] flex-col gap-2">
