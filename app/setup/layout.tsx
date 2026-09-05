@@ -5,5 +5,5 @@ export default function SetupLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  return <main className="relative h-dvh w-full font-mono">{children}</main>;
+  return <main className="relative h-dvh w-full">{children}</main>;
 }

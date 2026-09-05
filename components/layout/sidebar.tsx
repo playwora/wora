@@ -1,23 +1,17 @@
 "use client";
 
-import { HugeiconsIcon } from "@hugeicons/react";
-import {
-  Home01Icon as Home01SolidIcon,
-  MusicNoteSquare01Icon as MusicNoteSquare01SolidIcon,
-  Playlist02Icon as Playlist02SolidIcon,
-  SearchVisualIcon as SearchVisualSolidIcon,
-  Vynil03Icon as Vynil03SolidIcon,
-} from "@hugeicons-pro/core-solid-rounded";
 import {
   Home01Icon,
   MusicNoteSquare01Icon,
   Playlist02Icon,
   SearchVisualIcon,
   Vynil03Icon,
-} from "@hugeicons-pro/core-stroke-rounded";
+} from "@hugeicons-pro/core-bulk-rounded";
+import { HugeiconsIcon } from "@hugeicons/react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+
 import {
   Tooltip,
   TooltipContent,
@@ -27,50 +21,32 @@ import { cn } from "@/lib/utils";
 
 const pages = [
   {
-    icon: {
-      inactive: Home01Icon,
-      active: Home01SolidIcon,
-    },
+    icon: Home01Icon,
     label: "Home",
     href: "/",
   },
   {
-    icon: {
-      inactive: SearchVisualIcon,
-      active: SearchVisualSolidIcon,
-    },
+    icon: SearchVisualIcon,
     label: "Search",
     href: "/search",
   },
   {
-    icon: {
-      inactive: Playlist02Icon,
-      active: Playlist02SolidIcon,
-    },
+    icon: Playlist02Icon,
     label: "Playlists",
     href: "/playlists",
   },
   {
-    icon: {
-      inactive: Vynil03Icon,
-      active: Vynil03SolidIcon,
-    },
+    icon: Vynil03Icon,
     label: "Songs",
     href: "/songs",
   },
   {
-    icon: {
-      inactive: Vynil03Icon,
-      active: Vynil03SolidIcon,
-    },
+    icon: Vynil03Icon,
     label: "Setup",
     href: "/setup",
   },
   {
-    icon: {
-      inactive: MusicNoteSquare01Icon,
-      active: MusicNoteSquare01SolidIcon,
-    },
+    icon: MusicNoteSquare01Icon,
     label: "Albums",
     href: "/albums",
   },
@@ -91,21 +67,19 @@ function Sidebar() {
       <div className="flex w-full flex-col items-center gap-10 rounded-3xl py-8 backdrop-blur-sm">
         {pages.map((page) => (
           <Tooltip key={page.label}>
-            <TooltipTrigger asChild>
-              <Link href={page.href}>
-                <HugeiconsIcon
-                  icon={
-                    current === page.href
-                      ? page.icon.active
-                      : page.icon.inactive
-                  }
-                  className={cn(
-                    current !== page.href && "opacity-50",
-                    "size-5",
-                  )}
-                />
-              </Link>
-            </TooltipTrigger>
+            <TooltipTrigger
+              render={
+                <Link href={page.href}>
+                  <HugeiconsIcon
+                    icon={page.icon}
+                    className={cn(
+                      current !== page.href && "opacity-50",
+                      "size-5",
+                    )}
+                  />
+                </Link>
+              }
+            />
             <TooltipContent side="right" sideOffset={20}>
               <p>{page.label}</p>
             </TooltipContent>

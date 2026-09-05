@@ -1,11 +1,13 @@
 "use client";
 
-import { Geist_Mono, Maven_Pro } from "next/font/google";
+import { JetBrains_Mono, Maven_Pro } from "next/font/google";
 import { useEffect } from "react";
+
 import TitleBar from "@/components/layout/title-bar";
 import { migrate } from "@/lib/db/migrate";
 import { db } from "@/lib/db/proxy";
 import { log } from "@/lib/logger";
+
 import "./globals.css";
 
 const mavenPro = Maven_Pro({
@@ -13,8 +15,8 @@ const mavenPro = Maven_Pro({
   subsets: ["latin"],
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
+const jetBrainsMono = JetBrains_Mono({
+  variable: "--font-jet-brains-mono",
   subsets: ["latin"],
 });
 
@@ -39,7 +41,7 @@ export default function RootLayout({
   return (
     <html lang="en" className="dark relative">
       <body
-        className={`${mavenPro.variable} ${geistMono.variable} overflow-hidden rounded-2xl bg-transparent antialiased`}
+        className={`${mavenPro.variable} ${jetBrainsMono.variable} overflow-hidden rounded-2xl bg-transparent antialiased select-none`}
       >
         <TitleBar />
         {children}

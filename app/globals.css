@@ -6,8 +6,8 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-maven-pro);
+  --font-mono: var(--font-jet-brains-mono);
 
   --ease-apple: cubic-bezier(0.25, 1, 0.5, 1);
   --animate-gradient-shift: gradient-shift 20s ease-in-out infinite alternate;

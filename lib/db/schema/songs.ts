@@ -1,5 +1,6 @@
 import { relations } from "drizzle-orm";
 import { integer, sqliteTable as table, text } from "drizzle-orm/sqlite-core";
+
 import { albums } from "./albums";
 
 export const songs = table("songs", {

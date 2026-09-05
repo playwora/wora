@@ -1,33 +1,35 @@
 "use client";
 
-import * as ScrollAreaPrimitive from "@radix-ui/react-scroll-area";
+import { ScrollArea as ScrollAreaBase } from "@base-ui/react/scroll-area";
 import * as React from "react";
 
 import { cn } from "@/lib/utils";
+
 import GradualBlurMemo from "./gradual-blur";
 
 type ScrollAreaProps = React.ComponentPropsWithoutRef<
-  typeof ScrollAreaPrimitive.Root
+  typeof ScrollAreaBase.Root
 > & {
   blur?: boolean;
-  hidethumb?: boolean;
 };
 
 const ScrollArea = React.forwardRef<
-  React.ComponentRef<typeof ScrollAreaPrimitive.Root>,
+  React.ComponentRef<typeof ScrollAreaBase.Root>,
   ScrollAreaProps
->(({ className, blur = false, hidethumb = false, children, ...props }, ref) => {
+>(({ className, blur = false, children, ...props }, ref) => {
   return (
-    <ScrollAreaPrimitive.Root
+    <ScrollAreaBase.Root
       ref={ref}
       className={cn("relative overflow-hidden", className)}
       {...props}
     >
-      <ScrollAreaPrimitive.Viewport className="h-full w-full rounded-(--radius)">
+      <ScrollAreaBase.Viewport className="h-full w-full rounded-(--radius) py-16">
         {children}
-      </ScrollAreaPrimitive.Viewport>
-      <ScrollBar hidethumb={hidethumb} />
-      <ScrollAreaPrimitive.Corner />
+      </ScrollAreaBase.Viewport>
+      <ScrollAreaBase.Scrollbar className="wora-ts pointer-events-none m-4.5 my-auto flex h-[calc(100%-13.25rem)] w-1.5 justify-center rounded bg-foreground/10 opacity-0 transition-opacity data-hovering:pointer-events-auto data-hovering:opacity-100 data-hovering:delay-0 data-scrolling:pointer-events-auto data-scrolling:opacity-100 data-scrolling:duration-0">
+        <ScrollAreaBase.Thumb className="w-full rounded bg-foreground/20" />
+      </ScrollAreaBase.Scrollbar>
+      <ScrollAreaBase.Corner />
       {blur && (
         <>
           <GradualBlurMemo
@@ -56,45 +58,9 @@ const ScrollArea = React.forwardRef<
           />
         </>
       )}
-    </ScrollAreaPrimitive.Root>
+    </ScrollAreaBase.Root>
   );
 });
-ScrollArea.displayName = ScrollAreaPrimitive.Root.displayName;
+ScrollArea.displayName = "ScrollArea";
 
-type ScrollBarProps = React.ComponentPropsWithoutRef<
-  typeof ScrollAreaPrimitive.ScrollAreaScrollbar
-> & {
-  hidethumb?: boolean;
-};
-
-const ScrollBar = React.forwardRef<
-  React.ComponentRef<typeof ScrollAreaPrimitive.ScrollAreaScrollbar>,
-  ScrollBarProps
->(
-  (
-    { className, hidethumb = false, orientation = "vertical", ...props },
-    ref,
-  ) => (
-    <ScrollAreaPrimitive.ScrollAreaScrollbar
-      ref={ref}
-      orientation={orientation}
-      className={cn(
-        "z-50 flex touch-none select-none",
-        "fade-in data-[state=hidden]:fade-out animate-in transition-all duration-500 data-[state=hidden]:animate-out",
-        orientation === "vertical" &&
-          "h-full w-2.5 border-l border-l-transparent p-px",
-        orientation === "horizontal" &&
-          "h-2.5 flex-col border-t border-t-transparent p-px",
-        className,
-      )}
-      {...props}
-    >
-      {hidethumb ? null : (
-        <ScrollAreaPrimitive.ScrollAreaThumb className="relative flex-1 rounded-full bg-gray-100 dark:bg-neutral-900" />
-      )}
-    </ScrollAreaPrimitive.ScrollAreaScrollbar>
-  ),
-);
-ScrollBar.displayName = ScrollAreaPrimitive.ScrollAreaScrollbar.displayName;
-
-export { ScrollArea, ScrollBar };
+export { ScrollArea };

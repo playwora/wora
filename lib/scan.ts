@@ -1,6 +1,7 @@
 import { readDir } from "@tauri-apps/plugin-fs";
-import { and, eq, isNull } from "drizzle-orm";
+
 import { commands } from "@/bindings";
+
 import { db } from "./db/proxy";
 import { albums, songs } from "./db/schema";
 
@@ -14,7 +15,10 @@ const hasAudioExtension = (name: string): boolean => {
   return !!ext && AUDIO_EXTENSIONS.includes(ext);
 };
 
-export async function scan(dirPath: string): Promise<void> {
+export async function scan(
+  dirPath: string,
+  onProgress?: (progress: number) => void,
+): Promise<void> {
   const files: string[] = [];
 
   const traverse = async (path: string): Promise<void> => {
@@ -23,82 +27,114 @@ export async function scan(dirPath: string): Promise<void> {
       entries.map(async (entry) => {
         const fullPath = `${path}/${entry.name}`;
         if (entry.isDirectory) return traverse(fullPath);
-        if (hasAudioExtension(entry.name)) files.push(fullPath);
+        if (hasAudioExtension(entry.name)) {
+          files.push(fullPath);
+          onProgress?.(Math.min(20, (files.length / 1000) * 20));
+        }
       }),
     );
   };
 
   await traverse(dirPath);
 
-  if (files.length === 0) return;
+  onProgress?.(20);
+
+  if (files.length === 0) {
+    onProgress?.(100);
+    return;
+  }
+
+  onProgress?.(35);
 
   const metadata = await commands.read(files);
+
+  onProgress?.(60);
+
   if (metadata.status === "ok") {
     await db.delete(songs);
     await db.delete(albums);
-    const insert = await Promise.all(
-      metadata.data.map(async (song) => {
-        const tags = song.tags[0];
-        const album = tags.album;
+    onProgress?.(80);
 
-        const id = await searchOrCreateAlbum(
-          album.name,
-          album.artist,
-          album.year,
-        );
+    // One row per album, resolved in memory. Doing this per track meant an
+    // upsert plus a lookup for every file — a few thousand round trips through
+    // the SQL plugin, each its own transaction — to produce a few hundred rows.
+    const albumKey = (name: string, artist: string) => `${name}\u0000${artist}`;
+    const uniqueAlbums = new Map<
+      string,
+      {
+        name: string;
+        artist: string;
+        year: number | null;
+        cover: string | null;
+      }
+    >();
 
-        return {
+    for (const song of metadata.data) {
+      const tags = song.tags[0];
+      if (!tags) continue;
+      const key = albumKey(tags.album.name, tags.album.artist);
+      if (!uniqueAlbums.has(key)) {
+        uniqueAlbums.set(key, {
+          name: tags.album.name,
+          artist: tags.album.artist,
+          year: tags.album.year || null,
+          cover: song.cover ?? null,
+        });
+      }
+    }
+
+    const albumIds = new Map<string, number>();
+    for (const batch of chunk([...uniqueAlbums.values()], CHUNK_SIZE)) {
+      const inserted = await db
+        .insert(albums)
+        .values(batch)
+        .returning({ id: albums.id, name: albums.name, artist: albums.artist });
+
+      for (const row of inserted) {
+        albumIds.set(albumKey(row.name ?? "", row.artist ?? ""), row.id);
+      }
+    }
+
+    onProgress?.(90);
+
+    const rows = metadata.data.flatMap((song) => {
+      const tags = song.tags[0];
+      const file = song.file[0];
+      if (!tags || !file) return [];
+
+      const album = albumIds.get(albumKey(tags.album.name, tags.album.artist));
+      if (album === undefined) return [];
+
+      return [
+        {
           name: tags.title,
           artist: tags.artist,
-          duration: song.file[0].duration,
-          path: song.file[0].path,
-          lossless:
-            song.file[0].bit_depth > 16 || song.file[0].sample_rate > 44100,
-          album: id,
-        };
-      }),
-    );
+          duration: file.duration,
+          path: file.path,
+          lossless: file.lossless,
+          album,
+        },
+      ];
+    });
 
-    await db.insert(songs).values(insert);
+    for (const batch of chunk(rows, CHUNK_SIZE)) {
+      await db.insert(songs).values(batch);
+    }
+
+    onProgress?.(100);
   } else {
     console.error(metadata.error);
+    onProgress?.(100);
   }
 }
 
-export async function searchOrCreateAlbum(
-  name: string,
-  artist?: string | null,
-  year?: number,
-): Promise<number> {
-  const inserted = await db
-    .insert(albums)
-    .values({
-      name,
-      artist: artist ?? "Unknown Artist",
-      year: year ?? null,
-    })
-    .onConflictDoNothing({
-      target: [albums.name, albums.artist], // year not part of uniqueness
-    })
-    .returning({ id: albums.id })
-    .get();
+/** Keeps each statement well under SQLite's bound-parameter limit. */
+const CHUNK_SIZE = 100;
 
-  if (inserted) return inserted.id;
-
-  const existing = await db
-    .select({ id: albums.id })
-    .from(albums)
-    .where(
-      and(
-        eq(albums.name, name),
-        artist == null ? isNull(albums.artist) : eq(albums.artist, artist),
-      ),
-    )
-    .get();
-
-  if (!existing) {
-    throw new Error(`Failed to fetch album "${name}" after insert/conflict`);
+function chunk<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    out.push(items.slice(i, i + size));
   }
-
-  return existing.id;
+  return out;
 }

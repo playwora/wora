@@ -1,10 +1,12 @@
 import { eq, sql } from "drizzle-orm";
 import { integer, sqliteTable as table, text } from "drizzle-orm/sqlite-core";
+
 import { log } from "@/lib/logger";
+
 import { migrations } from "./migrations.gen";
 import { db } from "./proxy";
 
-export const dm = table("__drizzle_migrations", {
+const dm = table("__drizzle_migrations", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   hash: text("hash").notNull().unique(),
   createdAt: integer("created_at").notNull(),

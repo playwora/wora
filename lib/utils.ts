@@ -5,7 +5,7 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export const convertTime = (seconds: number | undefined) => {
+export const convertTime = (seconds: number | null | undefined) => {
   if (!seconds) return "--:--";
 
   const hours = Math.floor(seconds / 3600);

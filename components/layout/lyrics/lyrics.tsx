@@ -8,27 +8,24 @@ import React, {
   useRef,
   useState,
 } from "react";
+
 import { cn } from "@/lib/utils";
 
-export interface Line {
-  id: string;
-  text: string;
-  bracketText?: string;
-  start: number;
-  position?: "above" | "below";
-}
-
-interface LyricsViewProps {
-  lyrics: string;
-  currentTime: number;
-  onSeek?: (timeInSeconds: number) => void;
-}
+import type { CSSVarStyle, LineProps, LyricProps, ViewProps } from "./types";
 
 const LEAD_MS = 1000;
 
-function parseLRC(lrcString: string): Line[] {
-  const lines = lrcString.trim().split(/\r?\n/);
-  const parsed: Line[] = [];
+/**
+ * Shortest intro worth marking with a placeholder.
+ *
+ * Below this the first line is effectively already singing, and a placeholder
+ * would only flash on screen.
+ */
+const INTRO_MIN_MS = 1500;
+
+function parseLRC(lrc: string): LyricProps[] {
+  const lines = lrc.trim().split(/\r?\n/);
+  const parsed: LyricProps[] = [];
 
   const lrcRegex = /^\[(\d{2}):(\d{2})\.(\d{2,3})\]\s*(.*)$/;
   const bracketRegex = /[[(](.*?)[)\]]/;
@@ -46,7 +43,7 @@ function parseLRC(lrcString: string): Line[] {
     const fractionIsMs = match[3].length === 3;
 
     let textRaw = match[4].trim();
-    let bracketText: string | undefined;
+    let bracket: string | undefined;
     let position: "above" | "below" | undefined;
 
     const bracketMatch = bracketRegex.exec(textRaw);
@@ -62,13 +59,13 @@ function parseLRC(lrcString: string): Line[] {
         textRaw = textRaw
           .slice(afterBracketPos + (hasCommaSpace ? 2 : 0))
           .trim();
-        bracketText = bracketInner;
+        bracket = bracketInner;
         position = "above";
       } else {
         const before = textRaw.slice(0, bracketIndex);
         const after = textRaw.slice(bracketIndex + bracketChunk.length);
         textRaw = (before + after).trim();
-        bracketText = bracketInner;
+        bracket = bracketInner;
         position = "below";
       }
     }
@@ -78,41 +75,41 @@ function parseLRC(lrcString: string): Line[] {
 
     const start = Math.max(0, startInMs - LEAD_MS);
 
+    // When the bracket was the whole line there is nothing left to sing, so
+    // promote it into the line itself instead of captioning an empty "...".
+    const sectionLabel = textRaw === "" ? bracket : undefined;
+
     parsed.push({
       id: String(index),
-      text: textRaw || "...",
-      bracketText,
+      text: sectionLabel ?? (textRaw || "..."),
+      bracket: sectionLabel === undefined ? bracket : undefined,
       start,
-      position,
+      position: sectionLabel === undefined ? position : undefined,
+      section: sectionLabel !== undefined,
     });
+  }
+
+  // Synced files usually begin well into the track. Without a line anchored at
+  // zero `activeLineIndex` stays -1 through the whole intro and nothing is
+  // highlighted, so stand in with the same "..." the parser already uses for
+  // empty timed lines.
+  const [first] = parsed;
+  if (first && first.start >= INTRO_MIN_MS) {
+    parsed.unshift({ id: "intro", text: "...", start: 0 });
   }
 
   return parsed;
 }
 
-type CSSVarStyle = React.CSSProperties;
-
-interface LyricLineProps {
-  line: Line;
-  index: number;
-  isActive: boolean;
-  effectiveActiveIndex: number;
-  shouldAnimateTransform: boolean;
-  yOffset: number;
-  lineRef: (el: HTMLDivElement | null) => void;
-  onSeek?: (timeInSeconds: number) => void;
-  isUserScrolling: boolean;
-}
-
-const LyricLine = React.memo<LyricLineProps>(
+const Line = React.memo<LineProps>(
   ({
-    line,
+    lyric,
     index,
     isActive,
     effectiveActiveIndex,
     shouldAnimateTransform,
     yOffset,
-    lineRef,
+    lyricRef,
     onSeek,
     isUserScrolling,
   }) => {
@@ -150,24 +147,24 @@ const LyricLine = React.memo<LyricLineProps>(
     const bracketStyle: React.CSSProperties = useMemo(
       () => ({
         opacity: isActive
-          ? line.position === "above"
+          ? lyric.position === "above"
             ? 0.8
             : 0.7
-          : line.position === "above"
+          : lyric.position === "above"
             ? 0.4
             : 0.3,
         transitionProperty: "opacity",
         transitionDuration: "500ms",
         transitionTimingFunction: "cubic-bezier(0.25, 0.1, 0.25, 1)",
       }),
-      [isActive, line.position],
+      [isActive, lyric.position],
     );
 
     const handleSeek = useCallback(() => {
       if (onSeek) {
-        onSeek(line.start / 1000);
+        onSeek(lyric.start / 1000);
       }
-    }, [onSeek, line.start]);
+    }, [onSeek, lyric.start]);
 
     const handleKeyDown = useCallback(
       (e: React.KeyboardEvent) => {
@@ -181,7 +178,7 @@ const LyricLine = React.memo<LyricLineProps>(
 
     return (
       <div
-        ref={lineRef}
+        ref={lyricRef}
         className="lyric-line w-full origin-left text-left"
         style={lineStyle}
       >
@@ -194,34 +191,44 @@ const LyricLine = React.memo<LyricLineProps>(
           tabIndex={onSeek ? 0 : -1}
           aria-label={
             onSeek
-              ? `Seek to ${Math.floor(line.start / 1000)} seconds`
+              ? `Seek to ${Math.floor(lyric.start / 1000)} seconds`
               : undefined
           }
           className={cn(
-            "lyric-text origin-left font-semibold text-2xl tracking-tight",
-            isActive ? "active text-white" : "text-white/30",
-            onSeek && "cursor-pointer hover:text-white/80",
+            "lyric-text origin-left text-2xl font-semibold tracking-tight",
+            isActive ? "active text-foreground" : "text-foreground/30",
+            onSeek && "cursor-pointer hover:text-foreground/80",
             "w-full border-0 bg-transparent p-0 text-left",
             !onSeek && "cursor-default",
           )}
         >
-          {line.bracketText && line.position === "above" && (
+          {lyric.bracket && lyric.position === "above" && (
             <div
-              className="mb-2 text-base text-white/50 first-letter:uppercase"
+              className="mb-1 text-base text-foreground/50 first-letter:uppercase"
               style={bracketStyle}
             >
-              {line.bracketText}
+              {lyric.bracket}
             </div>
           )}
 
-          <div className="text-pretty first-letter:uppercase">{line.text}</div>
+          <div
+            className={cn(
+              "text-pretty first-letter:uppercase",
+              // Matches the bracket caption's size and weight, just centred in
+              // the line's own slot rather than sitting above it.
+              lyric.section && "text-base font-normal text-foreground/50",
+            )}
+            style={lyric.section ? bracketStyle : undefined}
+          >
+            {lyric.text}
+          </div>
 
-          {line.bracketText && line.position !== "above" && (
+          {lyric.bracket && lyric.position !== "above" && (
             <div
-              className="mt-2 text-base text-white/50 first-letter:uppercase"
+              className="mt-1 text-base text-foreground/50 first-letter:uppercase"
               style={bracketStyle}
             >
-              {line.bracketText}
+              {lyric.bracket}
             </div>
           )}
         </button>
@@ -230,13 +237,9 @@ const LyricLine = React.memo<LyricLineProps>(
   },
 );
 
-LyricLine.displayName = "LyricLine";
+Line.displayName = "Line";
 
-export function LyricsView({
-  lyrics: lyricsInput,
-  currentTime,
-  onSeek,
-}: LyricsViewProps) {
+export function View({ lyrics: lyricsInput, time, onSeek }: ViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
 
@@ -252,18 +255,18 @@ export function LyricsView({
 
   const activeLineIndex = useMemo(() => {
     if (!lyrics.length) return -1;
-    if (currentTime < lyrics[0].start) return -1;
+    if (time < lyrics[0].start) return -1;
 
     for (let i = 0; i < lyrics.length; i++) {
       const line = lyrics[i];
       const next = lyrics[i + 1];
-      if (currentTime >= line.start && (!next || currentTime < next.start)) {
+      if (time >= line.start && (!next || time < next.start)) {
         return i;
       }
     }
 
     return lyrics.length - 1;
-  }, [lyrics, currentTime]);
+  }, [lyrics, time]);
 
   const clearUserScrollTimeout = useCallback(() => {
     if (userScrollTimeoutRef.current !== null) {
@@ -308,7 +311,6 @@ export function LyricsView({
     yOffsetRef.current = baseOffset;
   }, [activeLineIndex, lyrics.length, isUserScrolling, isResetting]);
 
-  // compute scroll boundaries based on first & last line centered
   const getScrollBounds = useCallback(() => {
     const container = containerRef.current;
     if (!container || !lyrics.length) return null;
@@ -436,17 +438,17 @@ export function LyricsView({
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
       >
-        <div className="lyrics-container flex w-full flex-col gap-10 py-[50vh]">
-          {lyrics.map((line, index) => (
-            <LyricLine
-              key={line.id}
-              line={line}
+        <div className="lyrics-container flex w-full animate-in flex-col gap-10 py-[50vh] duration-1000 fade-in-0">
+          {lyrics.map((lyric, index) => (
+            <Line
+              key={lyric.id}
+              lyric={lyric}
               index={index}
               isActive={index === activeLineIndex}
               effectiveActiveIndex={effectiveActiveIndex}
               shouldAnimateTransform={shouldAnimateTransform}
               yOffset={yOffset}
-              lineRef={(el) => {
+              lyricRef={(el: HTMLDivElement | null) => {
                 lineRefs.current[index] = el;
               }}
               onSeek={onSeek}

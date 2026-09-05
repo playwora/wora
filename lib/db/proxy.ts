@@ -1,20 +1,23 @@
-import Database, { type QueryResult } from "@tauri-apps/plugin-sql";
+import Database from "@tauri-apps/plugin-sql";
 import { drizzle } from "drizzle-orm/sqlite-proxy";
+
 import * as schema from "@/lib/db/schema";
 import { log } from "@/lib/logger";
 
 /**
- * Represents the result of a SELECT query.
- */
-export type SelectQueryResult = {
-  [key: string]: QueryResult;
-};
-
-/**
  * Loads the sqlite database via the Tauri Proxy.
+ *
+ * The handle is cached because `Database.load` is not a lookup: the plugin's
+ * `load` command calls `DbPool::connect` unconditionally and overwrites the
+ * stored instance, so every call opens a brand new connection pool. This runs
+ * once per drizzle query, which during a library scan means a fresh pool for
+ * each of a thousand-odd statements.
  */
-export async function getDb() {
-  return await Database.load("sqlite:wora.db");
+let connection: Promise<Database> | null = null;
+
+export function getDb(): Promise<Database> {
+  connection ??= Database.load("sqlite:wora.db");
+  return connection;
 }
 
 /**
@@ -23,7 +26,7 @@ export async function getDb() {
 export const db = drizzle<typeof schema>(
   async (sql, params, method) => {
     const sqlite = await getDb();
-    // biome-ignore lint/suspicious/noExplicitAny: Rows are expected to be any
+    // oxlint-disable-next-line typescript/no-explicit-any -- Rows are expected to be any
     let rows: any = [];
     let results = [];
 
@@ -40,7 +43,7 @@ export const db = drizzle<typeof schema>(
       return { rows: [] };
     }
 
-    // biome-ignore lint/suspicious/noExplicitAny: Rows are expected to be any
+    // oxlint-disable-next-line typescript/no-explicit-any -- Rows are expected to be any
     rows = rows.map((row: any) => {
       return Object.values(row);
     });

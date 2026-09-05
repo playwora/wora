@@ -330,7 +330,7 @@ const GradualBlur: React.FC<GradualBlurProps> = (props) => {
   }, [isVisible, animated, onAnimationComplete, duration]);
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: Visual hover effect only, not interactive
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Visual hover effect only, not interactive
     <div
       ref={containerRef}
       className={`gradual-blur relative isolate ${

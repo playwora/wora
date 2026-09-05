@@ -17,6 +17,16 @@ const nextConfig: NextConfig = {
   },
   // Configure assetPrefix or else the server won't properly resolve your assets.
   assetPrefix: isProd ? undefined : `http://${internalHost}:3000`,
+  experimental: {
+    // The icon set is a barrel re-exporting thousands of modules. Turbopack
+    // already tree-shakes it out of the production bundle — measured
+    // byte-identical with and without this — but dev builds do not tree-shake
+    // aggressively, so the barrel is compiled on cold start and HMR. This
+    // rewrites each named import to its own deep path, and makes the
+    // production result declared rather than dependent on the bundler
+    // continuing to get it right.
+    optimizePackageImports: ["@hugeicons-pro/core-bulk-rounded"],
+  },
 };
 
 export default nextConfig;
