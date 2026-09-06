@@ -19,8 +19,7 @@ use specta::Type;
 use specta_typescript::Typescript;
 use std::{
     collections::hash_map::DefaultHasher,
-    fs,
-    io::Cursor,
+    fs::{self, File},
     hash::{Hash, Hasher},
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -178,24 +177,16 @@ fn enqueue(
     index: usize,
     path: &str,
 ) {
-    // Read whole, decode from memory: rodio pulls the decoder from inside the
-    // audio callback, so a read that reaches the disk there is a dropout.
-    let bytes = match fs::read(path) {
-        Ok(bytes) => bytes,
+    let file = match File::open(path) {
+        Ok(f) => f,
         Err(e) => {
-            eprintln!("Failed to read {}: {}", path, e);
+            eprintln!("Failed to open {}: {}", path, e);
             return;
         }
     };
 
-    // Via the builder, not `try_from`: that leaves the stream marked unseekable.
-    let length = bytes.len() as u64;
-    let decoder = match Decoder::builder()
-        .with_data(Cursor::new(bytes))
-        .with_byte_len(length)
-        .with_seekable(true)
-        .build()
-    {
+    // Sets byte length, marks the stream seekable, and leaves gapless trimming on.
+    let decoder = match Decoder::try_from(file) {
         Ok(d) => d,
         Err(e) => {
             eprintln!("Failed to decode {}: {}", path, e);
