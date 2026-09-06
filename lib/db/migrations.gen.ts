@@ -38,4 +38,13 @@ CREATE TABLE \`playlists\` (
 --> statement-breakpoint
 CREATE UNIQUE INDEX \`playlists_name_unique\` ON \`playlists\` (\`name\`);`,
   },
+  {
+    name: "0001_careful_wild_pack",
+    sql: `ALTER TABLE \`songs\` ADD \`track\` integer;--> statement-breakpoint
+ALTER TABLE \`songs\` ADD \`disc\` integer;`,
+  },
+  {
+    name: "0002_fat_sleepwalker",
+    sql: `ALTER TABLE \`songs\` DROP COLUMN \`lossless\`;`,
+  },
 ] as const;

@@ -1,5 +1,6 @@
 import {
   AiMicIcon,
+  AudioWave01Icon,
   Backward02Icon,
   Forward02Icon,
   HeartAddIcon,
@@ -16,7 +17,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { AnimatePresence, motion } from "motion/react";
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   commands,
@@ -26,14 +27,12 @@ import {
 } from "@/bindings";
 import { Slider } from "@/components/ui/slider";
 import { fetchLyrics, type Lyrics } from "@/lib/lyrics";
+import { REVEAL_EASE } from "@/lib/motion";
 import { cn, convertTime } from "@/lib/utils";
 
 import { View } from "./lyrics/lyrics";
 
-/**
- * One spring for every badge transition, so things that enter, leave and shift
- * out of each other's way all share the same physical feel.
- */
+/** One spring for every badge transition, so they share a physical feel. */
 const BADGE_SPRING = {
   type: "spring",
   stiffness: 420,
@@ -41,11 +40,91 @@ const BADGE_SPRING = {
   mass: 0.9,
 } as const;
 
+/** Drives both the width and the label crossfade, so a relabel moves as one. */
+const RELABEL = { duration: 0.5, ease: REVEAL_EASE } as const;
+
+/** The pill shared by every control cluster along the bottom bar. */
+const PILL =
+  "rounded-3xl wora-ts bg-foreground/10 flex p-3 flex items-center justify-between backdrop-blur-3xl border-b-2 border-foreground/10 gap-2 p-3";
+
+/** A pill that grows into the row when a track qualifies, pushing the rest along. */
+function FormatBadge({
+  show,
+  icon,
+  label,
+}: {
+  show: boolean;
+  icon: React.ComponentProps<typeof HugeiconsIcon>["icon"];
+  label: string;
+}) {
+  // Measured off a ghost: the pill must be driven by the width, not size itself, or shrinking snaps.
+  const sizer = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+
+  useEffect(() => {
+    if (sizer.current) setWidth(sizer.current.offsetWidth);
+  }, [label, show]);
+
+  const content = (
+    <>
+      <HugeiconsIcon icon={icon} size={18} />
+      <p className="text-xs text-nowrap">{label}</p>
+    </>
+  );
+
+  return (
+    <AnimatePresence initial={false}>
+      {show && (
+        <motion.div
+          // Stable so a relabel swaps contents; no opacity, it would kill the backdrop filter.
+          key="format"
+          initial={{ width: 0, scale: 0.3, marginRight: 0 }}
+          animate={{ width, scale: 1, marginRight: 8 }}
+          exit={{ width: 0, scale: 0.3, marginRight: 0 }}
+          transition={{ ...BADGE_SPRING, width: RELABEL }}
+          // Rounded too, or the clip squares off the pill's right corners mid-animation.
+          className="relative h-full origin-left overflow-hidden rounded-3xl"
+        >
+          {/* Never painted; both layers are absolute so neither feeds back into the width. */}
+          <div
+            ref={sizer}
+            aria-hidden
+            className={cn(
+              "pointer-events-none invisible absolute h-full w-max",
+              PILL,
+            )}
+          >
+            {content}
+          </div>
+
+          <div className={cn("absolute inset-0", PILL)}>
+            {/* `popLayout` lifts the outgoing pair out of flow so the two dissolve through each other. */}
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.div
+                key={label}
+                initial={{ opacity: 0, filter: "blur(8px)" }}
+                animate={{ opacity: 1, filter: "blur(0px)" }}
+                exit={{ opacity: 0, filter: "blur(8px)" }}
+                transition={RELABEL}
+                className="flex w-max items-center gap-2"
+              >
+                {content}
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
 function Player() {
   const [music, setMusic] = useState<MusicTags>({
     title: "--------",
     artist: "----",
     album: { name: "Unknown Album", artist: "Unknown Artist", year: 0 },
+    track: 0,
+    disc: 0,
   });
   const [file, setFile] = useState<FileTags>();
   const [cover, setCover] = useState<TrackMetadata["cover"]>(null);
@@ -56,10 +135,7 @@ function Player() {
   const [showLyrics, setShowLyrics] = useState(false);
 
   useEffect(() => {
-    // `listen` resolves asynchronously, so an unmount before it settles would
-    // otherwise leave the subscription live with nothing able to remove it —
-    // and StrictMode's mount/unmount/mount makes that the normal case in dev,
-    // producing a duplicate handler for every track change.
+    // `listen` resolves async: unmounting first would leave the subscription unremovable.
     let unlisten: (() => void) | undefined;
     let cancelled = false;
 
@@ -107,11 +183,6 @@ function Player() {
     return () => clearInterval(interval);
   }, [playing]);
 
-  const style = {
-    player:
-      "rounded-3xl wora-ts bg-foreground/10 flex p-3 flex items-center justify-between backdrop-blur-3xl border-b-2 border-foreground/10 gap-2 p-3",
-  };
-
   return (
     <>
       <div
@@ -120,7 +191,7 @@ function Player() {
           showLyrics ? "block" : "hidden",
         )}
       >
-        <div className={style.player}>
+        <div className={PILL}>
           <div className={cn("h-[calc(100vh-110px)] w-full mask-y-from-80%")}>
             {lyrics?.lyrics ? (
               <View
@@ -146,51 +217,15 @@ function Player() {
       </div>
       <div className="absolute right-0 bottom-10 left-0 z-999 mx-auto flex max-w-[45%] flex-col gap-2">
         <div className="flex h-8.5 w-full items-center justify-between gap-2">
-          {/* No `gap` here on purpose — a gap keeps reserving its 8px while
-              the badge sits at `width: 0`, so the last of the movement only
-              happened on unmount. The badge carries the spacing as a margin it
-              animates away itself. */}
+          {/* No `gap`: it would keep reserving 8px while the badge sits at `width: 0`. */}
           <div className="flex h-full items-center">
-            {/* `scale` gives the visual, `width` gives the room. Transforms do
-                not affect layout, so scaling alone left the badge occupying its
-                full width the whole way out and the volume pill only jumped
-                once it unmounted. Animating width in step frees the space
-                progressively, so the volume pill travels *with* the shrink.
-                Both stay in flow (no `popLayout`) precisely so that reflow
-                drives the neighbour rather than a separate spring.
-
-                `overflow-hidden` with the pill at `w-max` inside keeps the
-                label at its natural size while the wrapper narrows, instead of
-                re-wrapping the text mid-animation.
-
-                Deliberately no `opacity`: the pill is `backdrop-blur-2xl`, and
-                any ancestor below full opacity is composited as an isolated
-                group, leaving the backdrop filter nothing to sample — the frost
-                would stay invisible and snap in at the end. The wrapper also
-                sits outside the styled pill because that carries `wora-ts`, a
-                500ms `transition-all` that would fight the spring for
-                `transform`. */}
-            <AnimatePresence initial={false}>
-              {file?.lossless && (
-                <motion.div
-                  key="lossless"
-                  initial={{ width: 0, scale: 0.3, marginRight: 0 }}
-                  animate={{ width: "auto", scale: 1, marginRight: 8 }}
-                  exit={{ width: 0, scale: 0.3, marginRight: 0 }}
-                  transition={BADGE_SPRING}
-                  className="h-full origin-left overflow-hidden"
-                >
-                  <div className={cn("relative h-full w-max", style.player)}>
-                    <HugeiconsIcon icon={WaveTriangleIcon} size={18} />
-                    <p className="text-xs">Lossless</p>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-            {/* Deliberately not a `layout` element: the badge's width spring
-                already reflows this pill every frame, and a second spring
-                chasing that moving target lagged behind and settled late. */}
-            <div className={cn("group relative h-full w-fit", style.player)}>
+            {/* One pill: hi-res already implies lossless, so a second would say half the same thing. */}
+            <FormatBadge
+              show={file?.lossless === true}
+              icon={file?.hi_res ? AudioWave01Icon : WaveTriangleIcon}
+              label={file?.hi_res ? "Hi-Res Lossless" : "Lossless"}
+            />
+            <div className={cn("group relative h-full w-fit", PILL)}>
               <HugeiconsIcon icon={VolumeHighIcon} size={18} />
               <Slider
                 className="wora-ts -ml-2 w-0 group-hover:ml-0 group-hover:w-28"
@@ -206,7 +241,7 @@ function Player() {
               />
             </div>
           </div>
-          <div className={cn("relative h-full w-fit gap-4!", style.player)}>
+          <div className={cn("relative h-full w-fit gap-4!", PILL)}>
             <HugeiconsIcon icon={InformationCircleIcon} size={16} />
             <HugeiconsIcon
               icon={AiMicIcon}
@@ -216,7 +251,7 @@ function Player() {
             <HugeiconsIcon icon={Menu03Icon} size={16} />
           </div>
         </div>
-        <div className={cn("relative h-16.5 w-full gap-10!", style.player)}>
+        <div className={cn("relative h-16.5 w-full gap-10!", PILL)}>
           <div className="flex w-full max-w-[35%] items-center gap-3">
             <div className="wora-ts relative aspect-square size-11 cursor-pointer hover:origin-bottom-right hover:scale-200">
               <Image
@@ -240,9 +275,7 @@ function Player() {
                 icon={Backward02Icon}
                 size={18}
                 onClick={async () => {
-                  // The backend decides between restarting the current track
-                  // and stepping back, so there is nothing to mirror here — the
-                  // position poll and `track-change` keep the UI in step.
+                  // The backend picks restart vs. step back; the poll keeps the UI in step.
                   await commands.previous();
                 }}
               />
@@ -281,7 +314,8 @@ function Player() {
             <Slider
               value={[position]}
               min={0}
-              max={file?.duration ?? 0}
+              // Base UI rejects max <= min, and duration is absent until a track loads.
+              max={Math.max(file?.duration ?? 0, 1)}
               step={1}
               className="w-full"
               onValueChange={(v) => {

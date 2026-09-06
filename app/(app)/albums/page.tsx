@@ -3,128 +3,89 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { motion } from "motion/react";
 import Image from "next/image";
-import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 
-import { commands } from "@/bindings";
-import {
-  type Album,
-  getAlbum,
-  getAlbumSongs,
-  type Song,
-} from "@/lib/db/queries";
+import { type Album, getAlbums } from "@/lib/db/queries";
 import { REVEAL, REVEAL_DURATION, REVEAL_EASE } from "@/lib/motion";
-import { cn, convertTime } from "@/lib/utils";
 
-function Track({ song, index }: { song: Song; index: number }) {
+/** Matches `grid-cols-5` below; drives the left-to-right stagger within a row. */
+const COLUMNS = 5;
+
+/** Reveals a cover on scroll, staggered by column so a row arrives left to right. */
+function AlbumTile({
+  album,
+  index,
+  children,
+}: {
+  album: Album;
+  index: number;
+  children: React.ReactNode;
+}) {
   return (
-    <motion.button
-      type="button"
+    <motion.div
+      className="flex w-56 cursor-pointer flex-col"
       {...REVEAL}
-      transition={{ duration: REVEAL_DURATION, ease: REVEAL_EASE }}
-      onClick={async () => {
-        if (!song.path) return;
-        await commands.append([song.path]);
-        await commands.play();
+      transition={{
+        duration: REVEAL_DURATION,
+        delay: (index % COLUMNS) * 0.09,
+        ease: REVEAL_EASE,
       }}
-      className="wora-ts group flex w-full cursor-pointer items-center gap-4 rounded-2xl border-none bg-transparent px-4 py-3 text-left hover:bg-foreground/5"
     >
-      <p className="w-6 shrink-0 font-mono text-xs text-foreground/30">
-        {index + 1}
-      </p>
-      <div className="w-full overflow-hidden mask-r-from-70%">
-        <p className="text-xs text-nowrap">{song.name}</p>
-        <p className="text-xs text-nowrap opacity-50">{song.artist}</p>
+      <div className="relative aspect-square size-56 drop-shadow-lg">
+        <Image
+          src={album.cover ? convertFileSrc(album.cover) : "/album.png"}
+          alt={album.name ?? "Unknown Album"}
+          fill
+          sizes="224px"
+          loading="lazy"
+          decoding="async"
+          className="rounded-3xl"
+          unoptimized
+        />
       </div>
-      {song.lossless && (
-        <p className="shrink-0 rounded-full bg-foreground/10 px-2 py-1 font-mono text-[0.625rem] text-foreground/50">
-          Lossless
-        </p>
-      )}
-      <p className="shrink-0 font-mono text-xs text-foreground/50">
-        {convertTime(song.duration)}
-      </p>
-    </motion.button>
+      {children}
+    </motion.div>
   );
 }
 
-function AlbumDetail() {
-  // `get` yields null when the param is absent, and `Number(null)` is 0 — which
-  // would quietly query album zero instead of rendering nothing.
-  const raw = useSearchParams().get("id");
-  const id = raw === null ? Number.NaN : Number(raw);
-
-  const [album, setAlbum] = useState<Album>();
-  const [songs, setSongs] = useState<Song[]>([]);
-
+export default function Home() {
+  const router = useRouter();
+  const [albumss, setAlbumss] = useState<Album[]>([]);
   useEffect(() => {
-    if (!Number.isInteger(id)) return;
-
-    // `cancelled` guards against a slow response for a previous album landing
-    // after a newer one; both queries are independent, so they go together
-    // rather than one waiting on the other.
-    let cancelled = false;
-
-    (async () => {
-      const [detail, tracks] = await Promise.all([
-        getAlbum(id),
-        getAlbumSongs(id),
-      ]);
-      if (cancelled) return;
-      setAlbum(detail);
-      setSongs(tracks);
-    })();
-
-    return () => {
-      cancelled = true;
+    const fetchAlbums = async () => {
+      const albums = await getAlbums();
+      setAlbumss(albums);
     };
-  }, [id]);
-
-  const total = songs.reduce((sum, song) => sum + (song.duration ?? 0), 0);
+    fetchAlbums();
+  }, []);
 
   return (
     <div className="flex w-full flex-col gap-10">
-      <motion.div
-        {...REVEAL}
-        transition={{ duration: REVEAL_DURATION, ease: REVEAL_EASE }}
-        className="flex items-end gap-8"
-      >
-        <div className="relative aspect-square size-56 shrink-0">
-          <Image
-            src={album?.cover ? convertFileSrc(album.cover) : "/album.png"}
-            alt={album?.name ?? "Unknown Album"}
-            fill
-            sizes="224px"
-            className="rounded-3xl"
-            unoptimized
-          />
-        </div>
-        <div className="flex flex-col gap-2">
-          <p className="text-2xl">{album?.name ?? "Unknown Album"}</p>
-          <p className="text-xs opacity-50">
-            {album?.artist ?? "Unknown Artist"}
-          </p>
-          <p className="font-mono text-xs opacity-30">
-            {album?.year ? `${album.year} · ` : ""}
-            {songs.length} {songs.length === 1 ? "song" : "songs"} ·{" "}
-            {convertTime(total)}
-          </p>
-        </div>
-      </motion.div>
-
-      <div className={cn("flex w-full flex-col")}>
-        {songs.map((song, index) => (
-          <Track key={song.id} song={song} index={index} />
+      <div className="grid w-full grid-cols-5 gap-10">
+        {albumss.map((album, index) => (
+          <button
+            key={album.id}
+            type="button"
+            aria-label={album.name ?? "Unknown Album"}
+            className="border-none bg-transparent p-0"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+              }
+            }}
+            onClick={() => router.push(`/albums/view?id=${album.id}`)}
+          >
+            <AlbumTile album={album} index={index}>
+              <div className="-mt-6 flex w-full flex-col items-start justify-start overflow-hidden rounded-b-3xl border border-b-2 border-foreground/5 bg-foreground/10 px-5 pt-8 pb-3 text-left shadow-xl shadow-background/30">
+                <div className="w-full mask-r-from-70%">
+                  <p className="text-xs text-nowrap">{album.name}</p>
+                </div>
+              </div>
+            </AlbumTile>
+          </button>
         ))}
       </div>
     </div>
-  );
-}
-
-export default function AlbumPage() {
-  return (
-    <Suspense fallback={null}>
-      <AlbumDetail />
-    </Suspense>
   );
 }

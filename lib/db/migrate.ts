@@ -12,7 +12,15 @@ const dm = table("__drizzle_migrations", {
   createdAt: integer("created_at").notNull(),
 });
 
-export async function migrate() {
+let pending: Promise<void> | null = null;
+
+/** Single-flight: two callers on startup both pass the has-run check and re-apply everything. */
+export function migrate(): Promise<void> {
+  pending ??= run();
+  return pending;
+}
+
+async function run() {
   await db.run(sql`
       CREATE TABLE IF NOT EXISTS "__drizzle_migrations" (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

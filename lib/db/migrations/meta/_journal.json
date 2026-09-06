@@ -8,6 +8,20 @@
       "when": 1765219052764,
       "tag": "0000_pale_magneto",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1788647156130,
+      "tag": "0001_careful_wild_pack",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1788647846142,
+      "tag": "0002_fat_sleepwalker",
+      "breakpoints": true
     }
   ]
 }

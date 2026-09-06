@@ -4,18 +4,10 @@ import { drizzle } from "drizzle-orm/sqlite-proxy";
 import * as schema from "@/lib/db/schema";
 import { log } from "@/lib/logger";
 
-/**
- * Loads the sqlite database via the Tauri Proxy.
- *
- * The handle is cached because `Database.load` is not a lookup: the plugin's
- * `load` command calls `DbPool::connect` unconditionally and overwrites the
- * stored instance, so every call opens a brand new connection pool. This runs
- * once per drizzle query, which during a library scan means a fresh pool for
- * each of a thousand-odd statements.
- */
+/** Cached: `Database.load` opens a new pool every call, and this runs per query. */
 let connection: Promise<Database> | null = null;
 
-export function getDb(): Promise<Database> {
+function getDb(): Promise<Database> {
   connection ??= Database.load("sqlite:wora.db");
   return connection;
 }

@@ -29,12 +29,15 @@ export type FileTags = {
 	bit_depth: number,
 	sample_rate: number,
 	lossless: boolean,
+	hi_res: boolean,
 };
 
 export type MusicTags = {
 	title: string,
 	artist: string,
 	album: AlbumTags,
+	track: number,
+	disc: number,
 };
 
 export type TrackMetadata = {

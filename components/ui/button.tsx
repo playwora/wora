@@ -32,8 +32,7 @@ function Button({
   render,
   ...props
 }: useRender.ComponentProps<"button"> & VariantProps<typeof buttonVariants>) {
-  // Base UI's equivalent of Radix's `asChild`: pass an element to `render` and
-  // the button's props are merged into it instead of a `<button>` being emitted.
+  // Base UI's `asChild` equivalent: props merge into the element passed to `render`.
   return useRender({
     render,
     defaultTagName: "button",

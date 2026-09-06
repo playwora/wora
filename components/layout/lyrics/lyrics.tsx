@@ -15,12 +15,7 @@ import type { CSSVarStyle, LineProps, LyricProps, ViewProps } from "./types";
 
 const LEAD_MS = 1000;
 
-/**
- * Shortest intro worth marking with a placeholder.
- *
- * Below this the first line is effectively already singing, and a placeholder
- * would only flash on screen.
- */
+/** Shortest intro worth a placeholder; below this it would only flash. */
 const INTRO_MIN_MS = 1500;
 
 function parseLRC(lrc: string): LyricProps[] {
@@ -75,8 +70,7 @@ function parseLRC(lrc: string): LyricProps[] {
 
     const start = Math.max(0, startInMs - LEAD_MS);
 
-    // When the bracket was the whole line there is nothing left to sing, so
-    // promote it into the line itself instead of captioning an empty "...".
+    // Bracket was the whole line, so promote it instead of captioning an empty "...".
     const sectionLabel = textRaw === "" ? bracket : undefined;
 
     parsed.push({
@@ -89,10 +83,7 @@ function parseLRC(lrc: string): LyricProps[] {
     });
   }
 
-  // Synced files usually begin well into the track. Without a line anchored at
-  // zero `activeLineIndex` stays -1 through the whole intro and nothing is
-  // highlighted, so stand in with the same "..." the parser already uses for
-  // empty timed lines.
+  // Without a line at zero `activeLineIndex` stays -1 through the whole intro.
   const [first] = parsed;
   if (first && first.start >= INTRO_MIN_MS) {
     parsed.unshift({ id: "intro", text: "...", start: 0 });
@@ -214,8 +205,7 @@ const Line = React.memo<LineProps>(
           <div
             className={cn(
               "text-pretty first-letter:uppercase",
-              // Matches the bracket caption's size and weight, just centred in
-              // the line's own slot rather than sitting above it.
+              // The bracket caption's size and weight, in the line's own slot.
               lyric.section && "text-base font-normal text-foreground/50",
             )}
             style={lyric.section ? bracketStyle : undefined}

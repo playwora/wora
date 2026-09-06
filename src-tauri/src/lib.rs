@@ -10,16 +10,20 @@ use rodio::{
     Source,
 };
 use serde::Serialize;
+use souvlaki::{
+    MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig,
+};
 use specta::specta;
 use specta::Type;
 #[cfg(debug_assertions)]
 use specta_typescript::Typescript;
 use std::{
     collections::hash_map::DefaultHasher,
-    fs::{self, File},
+    fs,
+    io::Cursor,
     hash::{Hash, Hasher},
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{channel, Sender},
         Arc, Mutex,
     },
@@ -42,6 +46,8 @@ pub struct MusicTags {
     pub title: String,
     pub artist: String,
     pub album: AlbumTags,
+    pub track: u32,
+    pub disc: u32,
 }
 
 #[derive(Debug, Serialize, Type)]
@@ -51,14 +57,23 @@ pub struct FileTags {
     pub bit_depth: u8,
     pub sample_rate: u32,
     pub lossless: bool,
+    pub hi_res: bool,
 }
 
-/// Whether a container holds losslessly encoded audio.
-///
-/// This is a property of the codec, not of the bit depth or sample rate — a
-/// 16-bit/44.1 kHz FLAC is lossless, and a 48 kHz MP3 is not. MP4 is the only
-/// ambiguous case, since the container carries either ALAC or AAC; ALAC reports
-/// a bit depth and AAC does not, so that stands in for the codec.
+/// Reads a positional tag, which is sometimes written "5/12"; 0 means untagged.
+fn tag_number(tag: &lofty::tag::Tag, key: ItemKey) -> u32 {
+    tag.get_string(key)
+        .and_then(|value| value.split('/').next())
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or_default()
+}
+
+/// Whether the samples exceed CD quality; orthogonal to [`is_lossless`].
+fn is_hi_res(bit_depth: Option<u8>, sample_rate: Option<u32>) -> bool {
+    bit_depth.is_some_and(|depth| depth > 16) || sample_rate.is_some_and(|rate| rate > 44100)
+}
+
+/// Whether the codec is lossless. MP4 is ambiguous, so bit depth stands in: ALAC reports one, AAC does not.
 fn is_lossless(file_type: FileType, bit_depth: Option<u8>) -> bool {
     match file_type {
         FileType::Flac | FileType::Wav | FileType::Aiff | FileType::Ape | FileType::WavPack => true,
@@ -79,16 +94,7 @@ pub struct TrackMetadata {
     pub cover: Option<String>,
 }
 
-/// Wraps a source and fires a callback the moment it yields its first sample.
-///
-/// `rodio::source::EmptyCallback` does the same job as a separate queue entry,
-/// but it reports a placeholder 1 channel / 48 kHz. When a source ends, the
-/// queue advertises the *next* entry's channel count and sample rate so the
-/// mixer can set up its resampler (see `SourcesQueueOutput::channels`), so an
-/// interleaved callback entry makes the mixer reconfigure to mono 48 kHz and
-/// straight back at every track boundary. Wrapping the decoder keeps one queue
-/// entry per track and forwards the real stream metadata, so tracks run into
-/// each other seamlessly.
+/// Fires on a source's first sample. Wraps the decoder rather than using `EmptyCallback`, whose placeholder 1ch/48kHz would make the mixer resample at every track boundary.
 struct NotifyOnStart<S> {
     inner: S,
     on_start: Option<Box<dyn FnOnce() + Send>>,
@@ -148,13 +154,7 @@ impl<S: Source> Source for NotifyOnStart<S> {
     }
 }
 
-/// Maps a normalized `0.0..=1.0` level onto the linear amplitude factor that
-/// `Player::set_volume` expects.
-///
-/// `set_volume` is a raw per-sample multiplier, so driving it straight from a
-/// slider would spend most of the travel in a range that barely changes
-/// perceived loudness. This is the curve rodio uses for
-/// `Source::amplify_normalized`, which it recommends for exactly this case.
+/// Maps a normalized level onto the linear factor `set_volume` wants, using rodio's own `amplify_normalized` curve.
 fn normalized_volume(level: f64) -> Float {
     const GROWTH_RATE: Float = 6.907_755_4;
     const SCALE_FACTOR: Float = 1000.0;
@@ -167,34 +167,35 @@ fn normalized_volume(level: f64) -> Float {
     amplitude
 }
 
-/// Anything past this into a track means "previous" restarts it rather than
-/// stepping back, which is how every other player behaves.
+/// Past this into a track, "previous" restarts it rather than stepping back.
 const RESTART_WINDOW: Duration = Duration::from_secs(3);
 
-/// Decodes `path` and appends it, tagged with its position in the queue.
-///
-/// The callback fires when the track produces its first sample, which is the
-/// only moment the audio thread can know which entry is actually playing —
-/// rodio's queue does not expose a cursor.
+/// Appends `path` tagged with its queue position; rodio's queue exposes no cursor.
 fn enqueue(
     player: &Player,
-    notify_tx: &Sender<String>,
+    media_tx: &Sender<MediaUpdate>,
     playing: &Arc<AtomicUsize>,
     index: usize,
     path: &str,
 ) {
-    let file = match File::open(path) {
-        Ok(f) => f,
+    // Read whole, decode from memory: rodio pulls the decoder from inside the
+    // audio callback, so a read that reaches the disk there is a dropout.
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
         Err(e) => {
-            eprintln!("Failed to open {}: {}", path, e);
+            eprintln!("Failed to read {}: {}", path, e);
             return;
         }
     };
 
-    // `TryFrom<File>` is the decoder rodio recommends for files: it sets the
-    // byte length and marks the stream seekable for fast seeks, and leaves
-    // gapless trimming of encoder delay and padding on.
-    let decoder = match Decoder::try_from(file) {
+    // Via the builder, not `try_from`: that leaves the stream marked unseekable.
+    let length = bytes.len() as u64;
+    let decoder = match Decoder::builder()
+        .with_data(Cursor::new(bytes))
+        .with_byte_len(length)
+        .with_seekable(true)
+        .build()
+    {
         Ok(d) => d,
         Err(e) => {
             eprintln!("Failed to decode {}: {}", path, e);
@@ -202,13 +203,41 @@ fn enqueue(
         }
     };
 
-    let notify_tx = notify_tx.clone();
+    let media_tx = media_tx.clone();
     let playing = playing.clone();
     let announced = path.to_owned();
     player.append(NotifyOnStart::new(decoder, move || {
         playing.store(index, Ordering::Relaxed);
-        let _ = notify_tx.send(announced);
+        let _ = media_tx.send(MediaUpdate::Track(announced));
     }));
+}
+
+/// What the presentation thread needs to keep the UI and the OS media controls in step.
+enum MediaUpdate {
+    Track(String),
+    Playback { playing: bool, position: Duration },
+}
+
+/// A percent-encoded `file://` URL; the app data directory contains a space.
+fn file_url(path: &str) -> Option<String> {
+    url::Url::from_file_path(path)
+        .ok()
+        .map(|url| url.to_string())
+}
+
+/// Windows needs a window handle to hang the transport controls off.
+fn media_window_handle(app: &AppHandle) -> Option<*mut std::ffi::c_void> {
+    #[cfg(target_os = "windows")]
+    {
+        app.get_webview_window("main")
+            .and_then(|window| window.hwnd().ok())
+            .map(|handle| handle.0 as *mut std::ffi::c_void)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = app;
+        None
+    }
 }
 
 enum PlayerCommand {
@@ -230,16 +259,107 @@ impl PlayerHandle {
     fn new(app: AppHandle) -> Result<Self, String> {
         let (tx, rx) = channel::<PlayerCommand>();
         let (ready_tx, ready_rx) = channel::<Result<(), String>>();
-        let (notify_tx, notify_rx) = channel::<String>();
+        let (media_tx, media_rx) = channel::<MediaUpdate>();
+        let is_playing = Arc::new(AtomicBool::new(false));
 
-        // Emitting a Tauri event serialises a payload and crosses the IPC
-        // boundary. That must not happen on the audio thread, where any stall
-        // is an audible dropout, so track changes are handed over a channel and
-        // emitted from here instead.
+        // Emitting crosses the IPC boundary, which must not happen on the audio thread.
+        let commands = tx.clone();
+        let controls_playing = is_playing.clone();
+
         thread::spawn(move || {
-            while let Ok(path) = notify_rx.recv() {
-                if let Err(e) = app.emit("track-change", TrackChangeEvent { path }) {
-                    eprintln!("Failed to emit track-change: {}", e);
+            let mut controls = MediaControls::new(PlatformConfig {
+                display_name: "Wora",
+                dbus_name: "wora",
+                hwnd: media_window_handle(&app),
+            })
+            .map_err(|e| eprintln!("OS media controls unavailable: {:?}", e))
+            .ok();
+
+            if let Some(controls) = controls.as_mut() {
+                // OS intents go down the same command channel as the transport buttons.
+                let result = controls.attach(move |event| {
+                    let command = match event {
+                        MediaControlEvent::Play => Some(PlayerCommand::Play),
+                        MediaControlEvent::Pause | MediaControlEvent::Stop => {
+                            Some(PlayerCommand::Pause)
+                        }
+                        MediaControlEvent::Toggle => {
+                            Some(if controls_playing.load(Ordering::Relaxed) {
+                                PlayerCommand::Pause
+                            } else {
+                                PlayerCommand::Play
+                            })
+                        }
+                        MediaControlEvent::Next => Some(PlayerCommand::Next),
+                        MediaControlEvent::Previous => Some(PlayerCommand::Previous),
+                        MediaControlEvent::SetPosition(MediaPosition(position)) => {
+                            // The reply is dropped; the OS has nowhere to show an error.
+                            let (reply, _) = channel();
+                            Some(PlayerCommand::Seek(position.as_secs_f64(), reply))
+                        }
+                        _ => None,
+                    };
+
+                    if let Some(command) = command {
+                        let _ = commands.send(command);
+                    }
+                });
+
+                if let Err(e) = result {
+                    eprintln!("Failed to attach media controls: {:?}", e);
+                }
+            }
+
+            while let Ok(update) = media_rx.recv() {
+                match update {
+                    MediaUpdate::Track(path) => {
+                        if let Err(e) = app.emit(
+                            "track-change",
+                            TrackChangeEvent { path: path.clone() },
+                        ) {
+                            eprintln!("Failed to emit track-change: {}", e);
+                        }
+
+                        let Some(controls) = controls.as_mut() else { continue };
+                        // A second tag read, off the audio thread and warm by now.
+                        let Ok(metadata) = read_metadata(&app, path, true) else {
+                            continue;
+                        };
+
+                        let tags = metadata.tags.first();
+                        let cover = metadata.cover.as_deref().and_then(file_url);
+                        let duration = metadata
+                            .file
+                            .first()
+                            .map(|file| file.duration)
+                            .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
+                            .map(Duration::from_secs_f64);
+
+                        let result = controls.set_metadata(MediaMetadata {
+                            title: tags.map(|tags| tags.title.as_str()),
+                            artist: tags.map(|tags| tags.artist.as_str()),
+                            album: tags.map(|tags| tags.album.name.as_str()),
+                            cover_url: cover.as_deref(),
+                            duration,
+                        });
+
+                        if let Err(e) = result {
+                            eprintln!("Failed to set now playing metadata: {:?}", e);
+                        }
+                    }
+                    MediaUpdate::Playback { playing, position } => {
+                        let Some(controls) = controls.as_mut() else { continue };
+                        let progress = Some(MediaPosition(position));
+                        let result = controls.set_playback(if playing {
+                            MediaPlayback::Playing { progress }
+                        } else {
+                            MediaPlayback::Paused { progress }
+                        });
+
+                        if let Err(e) = result {
+                            eprintln!("Failed to set playback status: {:?}", e);
+                        }
+                    }
                 }
             }
         });
@@ -258,16 +378,28 @@ impl PlayerHandle {
 
             let player = Player::connect_new(device_sink.mixer());
 
-            // Everything appended so far, in order, plus which entry is
-            // sounding. rodio consumes a source once it has played, so stepping
-            // backwards means rebuilding the queue from the paths.
+            // rodio consumes played sources, so stepping back means rebuilding from paths.
             let mut queue: Vec<String> = Vec::new();
             let playing = Arc::new(AtomicUsize::new(0));
 
             while let Ok(cmd) = rx.recv() {
                 match cmd {
-                    PlayerCommand::Play => player.play(),
-                    PlayerCommand::Pause => player.pause(),
+                    PlayerCommand::Play => {
+                        player.play();
+                        is_playing.store(true, Ordering::Relaxed);
+                        let _ = media_tx.send(MediaUpdate::Playback {
+                            playing: true,
+                            position: player.get_pos(),
+                        });
+                    }
+                    PlayerCommand::Pause => {
+                        player.pause();
+                        is_playing.store(false, Ordering::Relaxed);
+                        let _ = media_tx.send(MediaUpdate::Playback {
+                            playing: false,
+                            position: player.get_pos(),
+                        });
+                    }
                     PlayerCommand::Position(reply_tx) => {
                         let _ = reply_tx.send(player.get_pos().as_secs_f64());
                     }
@@ -282,13 +414,11 @@ impl PlayerHandle {
                     }
                     PlayerCommand::Append(paths) => {
                         for p in paths {
-                            enqueue(&player, &notify_tx, &playing, queue.len(), &p);
+                            enqueue(&player, &media_tx, &playing, queue.len(), &p);
                             queue.push(p);
                         }
                     }
-                    // `skip_one` leaves the rest of the queue intact, so the
-                    // track after the skipped one still runs into its successor
-                    // gaplessly.
+                    // Leaves the rest of the queue intact, so the next boundary stays gapless.
                     PlayerCommand::Next => player.skip_one(),
                     PlayerCommand::Previous => {
                         let index = playing.load(Ordering::Relaxed);
@@ -299,16 +429,12 @@ impl PlayerHandle {
                                 eprintln!("Restart failed: {}", e);
                             }
                         } else {
-                            // The previous track is already consumed, so drop
-                            // what is queued and rebuild from there. `stop`
-                            // rather than `clear`: `append` knows how to wait
-                            // for a stopped queue to drain before resuming,
-                            // whereas appending over a pending clear races it.
+                            // `stop` not `clear`: `append` drains a stopped queue, but races a pending clear.
                             player.stop();
                             for (offset, path) in
                                 queue.iter().enumerate().skip(index - 1)
                             {
-                                enqueue(&player, &notify_tx, &playing, offset, path);
+                                enqueue(&player, &media_tx, &playing, offset, path);
                             }
                             player.play();
                         }
@@ -317,9 +443,7 @@ impl PlayerHandle {
             }
         });
 
-        // Wait for the device to open so a failure surfaces as an error on the
-        // command that triggered it, instead of leaving a handle whose audio
-        // thread is already gone.
+        // Surface a device failure on the triggering command, not as a dead handle.
         ready_rx
             .recv()
             .map_err(|_| "Audio thread stopped before it was ready".to_string())??;
@@ -421,8 +545,7 @@ async fn pause(player_state: State<'_, PlayerState>) -> Result<String, String> {
 #[command]
 #[specta]
 async fn seek(player_state: State<'_, PlayerState>, seek_time: f64) -> Result<String, String> {
-    // `Duration::from_secs_f64` panics on negative and non-finite values, and
-    // this number comes straight from the frontend.
+    // `Duration::from_secs_f64` panics on negative and non-finite input.
     if !seek_time.is_finite() || seek_time < 0.0 {
         return Err(format!("Invalid seek position: {}", seek_time));
     }
@@ -468,8 +591,7 @@ async fn volume(
         .lock()
         .map_err(|e| format!("Lock error: {}", e))?;
 
-    // Volume can be set before anything is queued, so bring the player up the
-    // same way `play` and `append` do rather than dropping the setting.
+    // Bring the player up as `play` and `append` do, rather than dropping the setting.
     if player_guard.is_none() {
         *player_guard = Some(PlayerHandle::new(app)?);
     }
@@ -535,31 +657,15 @@ async fn append(
     }
 }
 
-/// Longest edge of a cached cover, in pixels.
-///
-/// The grid draws covers at 224 CSS px, which is 448 device px on a 2x display,
-/// and the now-playing card never exceeds 88. 512 covers both with headroom.
+/// Longest edge of a cached cover; the grid draws 224 CSS px, 448 on a 2x display.
 const COVER_MAX_EDGE: u32 = 512;
 
-/// JPEG quality for cached covers. High enough to be indistinguishable at the
-/// sizes above, low enough that the whole cache is a few megabytes.
+/// JPEG quality for cached covers: indistinguishable at that size, a few MB in total.
 const COVER_QUALITY: u8 = 82;
 
-/// Writes an album's embedded cover art to `<app data dir>/albums`, downscaled,
-/// and returns the absolute path.
-///
-/// Embedded art is mastered for print, not for a grid: covers in a real library
-/// run to 3000x3000, which the browser decodes to ~36 MB of bitmap each to paint
-/// a 224 px tile. Downscaling on the way in is what keeps the grid cheap to
-/// scroll; the originals stay in the audio files, so this directory is a
-/// derived cache that can be rebuilt at any size by rescanning.
-///
-/// The output is always JPEG so the cache path is known before decoding — an
-/// album's second track can return the hit without touching the pixels.
+/// Writes an album's cover to `<app data>/albums`, downscaled. Always JPEG so the cache path is known before decoding.
 fn cache_cover(app: &AppHandle, album: &AlbumTags, picture: &Picture) -> Option<String> {
-    // Keyed on the album identity the database is already unique on, so a
-    // rescan overwrites in place rather than orphaning the previous file. The
-    // size is in the name so changing it invalidates the cache by itself.
+    // Keyed on the album identity the database is unique on; size in the name self-invalidates.
     let mut hasher = DefaultHasher::new();
     album.name.hash(&mut hasher);
     album.artist.hash(&mut hasher);
@@ -584,8 +690,7 @@ fn cache_cover(app: &AppHandle, album: &AlbumTags, picture: &Picture) -> Option<
         .map_err(|e| eprintln!("Failed to decode cover for {}: {}", album.name, e))
         .ok()?;
 
-    // `resize` fits inside the box and keeps the aspect ratio, so non-square art
-    // is letterboxed by the layout rather than squashed here.
+    // Fits inside the box and keeps the aspect ratio rather than squashing.
     let resized = if decoded.width() > COVER_MAX_EDGE || decoded.height() > COVER_MAX_EDGE {
         decoded.resize(COVER_MAX_EDGE, COVER_MAX_EDGE, FilterType::Lanczos3)
     } else {
@@ -605,9 +710,7 @@ fn cache_cover(app: &AppHandle, album: &AlbumTags, picture: &Picture) -> Option<
         return None;
     }
 
-    // Scans run several threads at once and an album's tracks all resolve to
-    // this same path, so write aside and rename: the swap is atomic, and the
-    // loser of a race just replaces an identical file.
+    // Threads race on this path, so write aside and rename: the swap is atomic.
     let staged = file.with_extension(format!("jpg.{:?}", thread::current().id()));
     if let Err(e) = fs::write(&staged, &encoded) {
         eprintln!("Failed to write cover {}: {}", staged.display(), e);
@@ -672,6 +775,8 @@ fn read_metadata(app: &AppHandle, path: String, want_cover: bool) -> Result<Trac
                             artist,
                             year,
                         },
+                        track: tag_number(t, ItemKey::TrackNumber),
+                        disc: tag_number(t, ItemKey::DiscNumber),
                     }
                 })
                 .into_iter()
@@ -683,6 +788,9 @@ fn read_metadata(app: &AppHandle, path: String, want_cover: bool) -> Result<Trac
                 sample_rate: properties.sample_rate().unwrap_or_default(),
                 bit_depth: properties.bit_depth().unwrap_or_default(),
                 lossless: is_lossless(tagged.file_type(), properties.bit_depth()),
+                // Only meaningful alongside `lossless`: lossy files report high rates too.
+                hi_res: is_lossless(tagged.file_type(), properties.bit_depth())
+                    && is_hi_res(properties.bit_depth(), properties.sample_rate()),
             }];
 
             let cover = if want_cover {
@@ -709,10 +817,7 @@ fn read_metadata(app: &AppHandle, path: String, want_cover: bool) -> Result<Trac
 #[command]
 #[specta]
 async fn read(app: AppHandle, paths: Vec<String>) -> Result<Vec<TrackMetadata>, String> {
-    // Reading tags is bound by the disk, not the CPU: on a cold external drive a
-    // single file costs ~150ms, almost all of it waiting on I/O. Reading one at a
-    // time leaves the device idle between requests, so fan out and keep several
-    // reads in flight.
+    // Disk-bound, ~150ms per file cold; fan out so the device isn't idle between reads.
     let workers = thread::available_parallelism()
         .map(|n| n.get().min(8))
         .unwrap_or(4)

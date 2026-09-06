@@ -9,8 +9,7 @@ interface LrcLibSong {
   plainLyrics: string | null;
 }
 
-/** What a successful lookup yields. Consumers should import this rather than
- * restating the shape — the two had already drifted apart once. */
+/** What a successful lookup yields; import this rather than restating the shape. */
 export interface Lyrics {
   type: "synced" | "plain";
   lyrics: string;

@@ -55,9 +55,7 @@ export async function scan(
     await db.delete(albums);
     onProgress?.(80);
 
-    // One row per album, resolved in memory. Doing this per track meant an
-    // upsert plus a lookup for every file — a few thousand round trips through
-    // the SQL plugin, each its own transaction — to produce a few hundred rows.
+    // Resolved in memory; per-track upserts meant thousands of round trips for a few hundred rows.
     const albumKey = (name: string, artist: string) => `${name}\u0000${artist}`;
     const uniqueAlbums = new Map<
       string,
@@ -110,8 +108,9 @@ export async function scan(
           name: tags.title,
           artist: tags.artist,
           duration: file.duration,
+          track: tags.track || null,
+          disc: tags.disc || null,
           path: file.path,
-          lossless: file.lossless,
           album,
         },
       ];

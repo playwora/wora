@@ -9,7 +9,8 @@ export const songs = table("songs", {
   name: text("name"),
   artist: text("artist"),
   duration: integer("duration"),
-  lossless: integer("lossless", { mode: "boolean" }).notNull().default(false),
+  track: integer("track"),
+  disc: integer("disc"),
   album: integer("album").references(() => albums.id),
 });
 

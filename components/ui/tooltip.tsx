@@ -32,11 +32,7 @@ function TooltipTrigger({
   );
 }
 
-/**
- * Base UI splits Radix's `Content` in two: `Positioner` owns placement, `Popup`
- * owns the box. Placement props are forwarded to the former so callers keep the
- * `side` / `sideOffset` API they had.
- */
+/** Base UI splits Radix's `Content`: placement goes to `Positioner`, styling to `Popup`. */
 function TooltipContent({
   className,
   side,

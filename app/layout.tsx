@@ -34,8 +34,6 @@ export default function RootLayout({
       .catch((error) => {
         log(`Database connection failed: ${error}`, "error");
       });
-
-    new Audio("/startup.mp3").play();
   }, []);
 
   return (
