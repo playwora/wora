@@ -17,7 +17,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { AnimatePresence, motion } from "motion/react";
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   commands,
@@ -27,94 +27,45 @@ import {
 } from "@/bindings";
 import { Slider } from "@/components/ui/slider";
 import { fetchLyrics, type Lyrics } from "@/lib/lyrics";
-import { REVEAL_EASE } from "@/lib/motion";
+import { BLUR_SWAP } from "@/lib/motion";
 import { cn, convertTime } from "@/lib/utils";
 
 import { View } from "./lyrics/lyrics";
 
-/** One spring for every badge transition, so they share a physical feel. */
-const BADGE_SPRING = {
-  type: "spring",
-  stiffness: 420,
-  damping: 34,
-  mass: 0.9,
-} as const;
-
-/** Drives both the width and the label crossfade, so a relabel moves as one. */
-const RELABEL = { duration: 0.5, ease: REVEAL_EASE } as const;
-
 /** The pill shared by every control cluster along the bottom bar. */
-const PILL =
-  "rounded-3xl wora-ts bg-foreground/10 flex p-3 flex items-center justify-between backdrop-blur-3xl border-b-2 border-foreground/10 gap-2 p-3";
+const PILL_BASE =
+  "rounded-3xl bg-foreground/10 flex p-3 flex items-center justify-between backdrop-blur-3xl border-b-2 border-foreground/10 gap-2 p-3";
 
-/** A pill that grows into the row when a track qualifies, pushing the rest along. */
+/** With the hover transition. Never on something motion animates: `wora-ts` is
+ * `transition-all`, so it fights motion for the same `transform`. */
+const PILL = `wora-ts ${PILL_BASE}`;
+
+/** Always present; only the label and icon change, and the pill resizes to fit. */
 function FormatBadge({
-  show,
   icon,
   label,
 }: {
-  show: boolean;
   icon: React.ComponentProps<typeof HugeiconsIcon>["icon"];
   label: string;
 }) {
-  // Measured off a ghost: the pill must be driven by the width, not size itself, or shrinking snaps.
-  const sizer = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
-
-  useEffect(() => {
-    if (sizer.current) setWidth(sizer.current.offsetWidth);
-  }, [label, show]);
-
-  const content = (
-    <>
-      <HugeiconsIcon icon={icon} size={18} />
-      <p className="text-xs text-nowrap">{label}</p>
-    </>
-  );
-
   return (
-    <AnimatePresence initial={false}>
-      {show && (
+    <motion.div
+      layout
+      transition={BLUR_SWAP.transition}
+      className={cn("h-full w-max overflow-hidden", PILL_BASE)}
+    >
+      <AnimatePresence mode="popLayout" initial={false}>
         <motion.div
-          // Stable so a relabel swaps contents; no opacity, it would kill the backdrop filter.
-          key="format"
-          initial={{ width: 0, scale: 0.3, marginRight: 0 }}
-          animate={{ width, scale: 1, marginRight: 8 }}
-          exit={{ width: 0, scale: 0.3, marginRight: 0 }}
-          transition={{ ...BADGE_SPRING, width: RELABEL }}
-          // Rounded too, or the clip squares off the pill's right corners mid-animation.
-          className="relative h-full origin-left overflow-hidden rounded-3xl"
+          layout
+          key={label}
+          {...BLUR_SWAP}
+          className="flex w-max items-center gap-2"
         >
-          {/* Never painted; both layers are absolute so neither feeds back into the width. */}
-          <div
-            ref={sizer}
-            aria-hidden
-            className={cn(
-              "pointer-events-none invisible absolute h-full w-max",
-              PILL,
-            )}
-          >
-            {content}
-          </div>
-
-          <div className={cn("absolute inset-0", PILL)}>
-            {/* `popLayout` lifts the outgoing pair out of flow so the two dissolve through each other. */}
-            <AnimatePresence mode="popLayout" initial={false}>
-              <motion.div
-                key={label}
-                initial={{ opacity: 0, filter: "blur(8px)" }}
-                animate={{ opacity: 1, filter: "blur(0px)" }}
-                exit={{ opacity: 0, filter: "blur(8px)" }}
-                transition={RELABEL}
-                className="flex w-max items-center gap-2"
-              >
-                {content}
-              </motion.div>
-            </AnimatePresence>
-          </div>
+          <HugeiconsIcon icon={icon} size={18} />
+          <p className="text-xs text-nowrap">{label}</p>
         </motion.div>
-      )}
-    </AnimatePresence>
+      </AnimatePresence>
+    </motion.div>
   );
 }
 
@@ -133,6 +84,15 @@ function Player() {
   const [volume, setVolume] = useState(1);
   const [lyrics, setLyrics] = useState<Lyrics | undefined>(undefined);
   const [showLyrics, setShowLyrics] = useState(false);
+
+  // Dashes match the placeholder the title and artist show before a track loads.
+  const format = !file
+    ? "----"
+    : file.hi_res
+      ? "Hi-Res Lossless"
+      : file.lossless
+        ? "Lossless"
+        : "Lossy";
 
   useEffect(() => {
     // `listen` resolves async: unmounting first would leave the subscription unremovable.
@@ -218,14 +178,18 @@ function Player() {
       <div className="absolute right-0 bottom-10 left-0 z-999 mx-auto flex max-w-[45%] flex-col gap-2">
         <div className="flex h-8.5 w-full items-center justify-between gap-2">
           {/* No `gap`: it would keep reserving 8px while the badge sits at `width: 0`. */}
-          <div className="flex h-full items-center">
-            {/* One pill: hi-res already implies lossless, so a second would say half the same thing. */}
+          <div className="flex h-full items-center gap-2">
             <FormatBadge
-              show={file?.lossless === true}
               icon={file?.hi_res ? AudioWave01Icon : WaveTriangleIcon}
-              label={file?.hi_res ? "Hi-Res Lossless" : "Lossless"}
+              label={format}
             />
-            <div className={cn("group relative h-full w-fit", PILL)}>
+            {/* Also a `layout` element: the badge resizes by transform, so its real
+                box jumps and this would land in one step without it. */}
+            <motion.div
+              layout
+              transition={BLUR_SWAP.transition}
+              className={cn("group relative h-full w-fit", PILL_BASE)}
+            >
               <HugeiconsIcon icon={VolumeHighIcon} size={18} />
               <Slider
                 className="wora-ts -ml-2 w-0 group-hover:ml-0 group-hover:w-28"
@@ -239,7 +203,7 @@ function Player() {
                   void commands.volume(next);
                 }}
               />
-            </div>
+            </motion.div>
           </div>
           <div className={cn("relative h-full w-fit gap-4!", PILL)}>
             <HugeiconsIcon icon={InformationCircleIcon} size={16} />

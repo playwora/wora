@@ -15,6 +15,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import Threads from "@/components/ui/threads";
+import { BLUR_SWAP } from "@/lib/motion";
 import { scan } from "@/lib/scan";
 import { cn } from "@/lib/utils";
 
@@ -94,10 +95,7 @@ export default function Page() {
       <AnimatePresence>
         {isLoading && (
           <motion.div
-            initial={{ opacity: 0, y: 10, filter: "blur(10px)" }}
-            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-            exit={{ opacity: 0, y: 10, filter: "blur(10px)" }}
-            transition={{ duration: 0.5 }}
+            {...BLUR_SWAP}
             className="absolute bottom-6 left-8 flex w-64 items-center gap-4 text-xs"
           >
             <span className="text-nowrap opacity-50">

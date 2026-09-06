@@ -84,6 +84,19 @@ function AlbumDetail() {
 
   return (
     <div className="flex w-full flex-col gap-10">
+      {album?.cover ? (
+        <div className="pointer-events-none fixed inset-x-0 top-0 -z-10 aspect-3/1 overflow-hidden mask-b-from-10%">
+          <Image
+            src={convertFileSrc(album.cover)}
+            alt=""
+            aria-hidden
+            fill
+            sizes="100vw"
+            unoptimized
+            className="scale-110 object-cover object-bottom blur-3xl"
+          />
+        </div>
+      ) : null}
       <motion.div
         {...REVEAL_ON_MOUNT}
         transition={{ duration: REVEAL_DURATION, ease: REVEAL_EASE }}
