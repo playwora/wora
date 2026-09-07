@@ -1,10 +1,11 @@
 //! Tauri commands and app setup. Playback lives in `player`, tags in `library`.
 
+mod discord;
 mod library;
 mod player;
 
 use library::{read_metadata, TrackMetadata};
-use player::{PlayerHandle, PlayerState};
+use player::{PlayerHandle, PlayerState, QueueSnapshot};
 use specta::specta;
 #[cfg(debug_assertions)]
 use specta_typescript::Typescript;
@@ -16,75 +17,53 @@ use std::{
     thread,
 };
 use tauri::{command, AppHandle, State};
-#[cfg(debug_assertions)]
 use tauri_specta::{collect_commands, Builder};
 
-#[command]
-#[specta]
-async fn play(app: AppHandle, player_state: State<'_, PlayerState>) -> Result<String, String> {
-    let mut player_guard = player_state
-        .lock()
-        .map_err(|e| format!("Lock error: {}", e))?;
+/// Runs `action` against the player, bringing it up first when `app` is supplied.
+fn with_player<T>(
+    state: &State<'_, PlayerState>,
+    app: Option<AppHandle>,
+    action: impl FnOnce(&PlayerHandle) -> Result<T, String>,
+) -> Result<T, String> {
+    let mut guard = state.lock().map_err(|e| format!("Lock error: {}", e))?;
 
-    if player_guard.is_none() {
-        *player_guard = Some(PlayerHandle::new(app)?);
+    if let (None, Some(app)) = (guard.as_ref(), app) {
+        *guard = Some(PlayerHandle::new(app)?);
     }
 
-    if let Some(player) = player_guard.as_ref() {
-        player.play()?;
-        Ok("playing".into())
-    } else {
-        Err("Failed to initialize player".into())
-    }
-}
-
-#[command]
-#[specta]
-async fn pause(player_state: State<'_, PlayerState>) -> Result<String, String> {
-    let player_guard = player_state
-        .lock()
-        .map_err(|e| format!("Lock error: {}", e))?;
-
-    if let Some(player) = player_guard.as_ref() {
-        player.pause()?;
-        Ok("paused".into())
-    } else {
-        Err("Player not initialized".into())
+    match guard.as_ref() {
+        Some(player) => action(player),
+        None => Err("Player not initialized".into()),
     }
 }
 
 #[command]
 #[specta]
-async fn seek(player_state: State<'_, PlayerState>, seek_time: f64) -> Result<String, String> {
+async fn play(app: AppHandle, player_state: State<'_, PlayerState>) -> Result<(), String> {
+    with_player(&player_state, Some(app), PlayerHandle::play)
+}
+
+#[command]
+#[specta]
+async fn pause(player_state: State<'_, PlayerState>) -> Result<(), String> {
+    with_player(&player_state, None, PlayerHandle::pause)
+}
+
+#[command]
+#[specta]
+async fn seek(player_state: State<'_, PlayerState>, seek_time: f64) -> Result<(), String> {
     // `Duration::from_secs_f64` panics on negative and non-finite input.
     if !seek_time.is_finite() || seek_time < 0.0 {
         return Err(format!("Invalid seek position: {}", seek_time));
     }
 
-    let player_guard = player_state
-        .lock()
-        .map_err(|e| format!("Lock error: {}", e))?;
-
-    if let Some(player) = player_guard.as_ref() {
-        player.seek(seek_time)?;
-        Ok("seeked".into())
-    } else {
-        Err("Player not initialized".into())
-    }
+    with_player(&player_state, None, |player| player.seek(seek_time))
 }
 
 #[command]
 #[specta]
 async fn position(player_state: State<'_, PlayerState>) -> Result<f64, String> {
-    let player_guard = player_state
-        .lock()
-        .map_err(|e| format!("Lock error: {}", e))?;
-
-    if let Some(player) = player_guard.as_ref() {
-        Ok(player.position()?)
-    } else {
-        Err("Player not initialized".into())
-    }
+    with_player(&player_state, None, PlayerHandle::position)
 }
 
 #[command]
@@ -93,79 +72,54 @@ async fn volume(
     app: AppHandle,
     player_state: State<'_, PlayerState>,
     level: f64,
-) -> Result<String, String> {
+) -> Result<(), String> {
     if !level.is_finite() {
         return Err(format!("Invalid volume level: {}", level));
     }
 
-    let mut player_guard = player_state
-        .lock()
-        .map_err(|e| format!("Lock error: {}", e))?;
-
-    // Bring the player up as `play` and `append` do, rather than dropping the setting.
-    if player_guard.is_none() {
-        *player_guard = Some(PlayerHandle::new(app)?);
-    }
-
-    if let Some(player) = player_guard.as_ref() {
-        player.volume(level)?;
-        Ok("volume set".into())
-    } else {
-        Err("Player not initialized".into())
-    }
+    // Brought up like `play` and `append` do, rather than dropping the setting.
+    with_player(&player_state, Some(app), |player| player.volume(level))
 }
 
 #[command]
 #[specta]
-async fn next(player_state: State<'_, PlayerState>) -> Result<String, String> {
-    let player_guard = player_state
-        .lock()
-        .map_err(|e| format!("Lock error: {}", e))?;
-
-    if let Some(player) = player_guard.as_ref() {
-        player.next()?;
-        Ok("skipped".into())
-    } else {
-        Err("Player not initialized".into())
-    }
+async fn next(player_state: State<'_, PlayerState>) -> Result<(), String> {
+    with_player(&player_state, None, PlayerHandle::next)
 }
 
 #[command]
 #[specta]
-async fn previous(player_state: State<'_, PlayerState>) -> Result<String, String> {
-    let player_guard = player_state
-        .lock()
-        .map_err(|e| format!("Lock error: {}", e))?;
-
-    if let Some(player) = player_guard.as_ref() {
-        player.previous()?;
-        Ok("rewound".into())
-    } else {
-        Err("Player not initialized".into())
-    }
+async fn previous(player_state: State<'_, PlayerState>) -> Result<(), String> {
+    with_player(&player_state, None, PlayerHandle::previous)
 }
 
+/// Unused by the UI today; kept deliberately for a future "Add to queue".
 #[command]
 #[specta]
 async fn append(
     app: AppHandle,
     player_state: State<'_, PlayerState>,
     paths: Vec<String>,
-) -> Result<String, String> {
-    let mut player_guard = player_state
-        .lock()
-        .map_err(|e| format!("Lock error: {}", e))?;
+) -> Result<(), String> {
+    with_player(&player_state, Some(app), |player| player.append(paths))
+}
 
-    if player_guard.is_none() {
-        *player_guard = Some(PlayerHandle::new(app)?);
-    }
+/// Replaces the queue outright: the clicked track, then everything after it.
+#[command]
+#[specta]
+async fn replace(
+    app: AppHandle,
+    player_state: State<'_, PlayerState>,
+    paths: Vec<String>,
+) -> Result<(), String> {
+    with_player(&player_state, Some(app), |player| player.replace(paths))
+}
 
-    if let Some(player) = player_guard.as_ref() {
-        player.append(paths)?;
-        Ok("enqueued".into())
-    } else {
-        Err("Player not initialized".into())
-    }
+/// What is queued, plus the index playing now; paths are resolved by the UI.
+#[command]
+#[specta]
+async fn queue(player_state: State<'_, PlayerState>) -> Result<QueueSnapshot, String> {
+    with_player(&player_state, None, PlayerHandle::queue)
 }
 
 #[command]
@@ -210,9 +164,9 @@ async fn read(app: AppHandle, paths: Vec<String>) -> Result<Vec<TrackMetadata>, 
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    #[cfg(debug_assertions)]
+    // One list: the same builder produces the invoke handler and the bindings.
     let builder = Builder::<tauri::Wry>::new().commands(collect_commands![
-        read, play, pause, metadata, seek, position, volume, next, previous, append
+        read, play, pause, metadata, seek, position, volume, next, previous, append, replace, queue
     ]);
 
     #[cfg(debug_assertions)]
@@ -225,9 +179,7 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(PlayerState::default())
-        .invoke_handler(tauri::generate_handler![
-            read, play, pause, metadata, seek, position, volume, next, previous, append
-        ])
+        .invoke_handler(builder.invoke_handler())
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(

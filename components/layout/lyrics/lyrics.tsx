@@ -9,9 +9,10 @@ import React, {
   useState,
 } from "react";
 
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 
-import type { CSSVarStyle, LineProps, LyricProps, ViewProps } from "./types";
+import type { LineProps, LyricProps, ViewProps } from "./types";
 
 const LEAD_MS = 1000;
 
@@ -92,6 +93,64 @@ function parseLRC(lrc: string): LyricProps[] {
   return parsed;
 }
 
+/** Plain lyrics carry no timing, so a line is only its text and its order. */
+function parsePlain(text: string): LyricProps[] {
+  return text
+    .trim()
+    .split(/\r?\n/)
+    .map((line, index) => {
+      const trimmed = line.trim();
+      // "[Verse 1]" and "(Chorus)" mark a section rather than being sung.
+      const section = /^[[(].*[)\]]$/.test(trimmed);
+
+      return {
+        id: String(index),
+        text: section ? trimmed.slice(1, -1).trim() : trimmed,
+        start: 0,
+        section,
+      };
+    })
+    .filter((line) => line.text !== "");
+}
+
+/**
+ * Unsynced lyrics: the same type as the synced view, but nothing is "active", so
+ * there is no dimming, no blur and no follow — the list simply scrolls.
+ */
+export function PlainView({ lyrics }: { lyrics: string }) {
+  const lines = useMemo(() => parsePlain(lyrics), [lyrics]);
+
+  return (
+    <div className="relative flex h-full w-full items-center justify-center overflow-hidden">
+      <ScrollArea
+        className="h-full w-full max-w-4xl"
+        viewportClassName="flex flex-col items-center px-6 py-0"
+        scrollbar={false}
+      >
+        {/* Half the container, so the first line opens at the middle. `py-[50vh]`
+            like the synced view would sit low: the panel is `100vh - 110px`. */}
+        <div className="h-1/2 w-full shrink-0" aria-hidden />
+
+        <div className="flex w-full animate-in flex-col gap-10 duration-500 fade-in-0">
+          {lines.map((line) => (
+            <p
+              key={line.id}
+              className={cn(
+                "w-full origin-left text-left text-2xl font-semibold tracking-tight text-foreground/30 first-letter:uppercase",
+                line.section && "text-base font-normal text-foreground/50",
+              )}
+            >
+              {line.text}
+            </p>
+          ))}
+        </div>
+
+        <div className="h-1/2 w-full shrink-0" aria-hidden />
+      </ScrollArea>
+    </div>
+  );
+}
+
 const Line = React.memo<LineProps>(
   ({
     lyric,
@@ -106,7 +165,7 @@ const Line = React.memo<LineProps>(
   }) => {
     const distance = Math.abs(effectiveActiveIndex - index);
 
-    const lineStyle: CSSVarStyle = useMemo(
+    const lineStyle: React.CSSProperties = useMemo(
       () => ({
         transform: `translateY(${yOffset}px) translateZ(0)`,
         transitionProperty: "transform",
@@ -231,12 +290,17 @@ Line.displayName = "Line";
 
 export function View({ lyrics: lyricsInput, time, onSeek }: ViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   const [isUserScrolling, setIsUserScrolling] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
   const [yOffset, setYOffset] = useState(0);
   const yOffsetRef = useRef(0);
+  // The first placement after the panel appears has to land without sliding, so
+  // opening mid-song shows the active line already centred.
+  const [placed, setPlaced] = useState(false);
+  const placeFrame = useRef(0);
 
   const userScrollTimeoutRef = useRef<number | null>(null);
   const touchStartRef = useRef(0);
@@ -281,7 +345,7 @@ export function View({ lyrics: lyricsInput, time, onSeek }: ViewProps) {
     [clearUserScrollTimeout],
   );
 
-  useLayoutEffect(() => {
+  const recenter = useCallback(() => {
     if (isUserScrolling && !isResetting) return;
 
     const container = containerRef.current;
@@ -295,11 +359,43 @@ export function View({ lyrics: lyricsInput, time, onSeek }: ViewProps) {
     const lineHeight = baseLine.clientHeight;
     const lineTop = baseLine.offsetTop;
 
+    // Nothing is laid out while the panel is `display: none`, and a zero
+    // measurement would pin the first line to the padding instead of the centre.
+    // It also means the panel is hidden, so the next open starts fresh.
+    if (containerHeight === 0) {
+      setPlaced(false);
+      return;
+    }
+
     const baseOffset = containerHeight / 2 - lineHeight / 2 - lineTop;
 
     setYOffset(baseOffset);
     yOffsetRef.current = baseOffset;
+
+    // Only after a real placement has been painted, never merely because the
+    // effect ran — the passes above bail out before the lines exist.
+    cancelAnimationFrame(placeFrame.current);
+    placeFrame.current = requestAnimationFrame(() => setPlaced(true));
   }, [activeLineIndex, lyrics.length, isUserScrolling, isResetting]);
+
+  useEffect(() => () => cancelAnimationFrame(placeFrame.current), []);
+
+  useLayoutEffect(recenter, [recenter]);
+
+  // The index changing was the only thing that re-measured, so a panel opened
+  // after mount, or a webfont swapping in, left the first line stale until the
+  // next lyric. Geometry changes have to re-measure too.
+  useEffect(() => {
+    const container = containerRef.current;
+    const content = contentRef.current;
+    if (!container || !content) return;
+
+    const observer = new ResizeObserver(recenter);
+    observer.observe(container);
+    observer.observe(content);
+
+    return () => observer.disconnect();
+  }, [recenter]);
 
   const getScrollBounds = useCallback(() => {
     const container = containerRef.current;
@@ -417,7 +513,7 @@ export function View({ lyrics: lyricsInput, time, onSeek }: ViewProps) {
   }, [clearUserScrollTimeout]);
 
   const effectiveActiveIndex = activeLineIndex === -1 ? 0 : activeLineIndex;
-  const shouldAnimateTransform = !isUserScrolling || isResetting;
+  const shouldAnimateTransform = placed && (!isUserScrolling || isResetting);
 
   return (
     <div className="relative flex h-full w-full items-center justify-center overflow-hidden">
@@ -428,7 +524,10 @@ export function View({ lyrics: lyricsInput, time, onSeek }: ViewProps) {
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
       >
-        <div className="lyrics-container flex w-full animate-in flex-col gap-10 py-[50vh] duration-1000 fade-in-0">
+        <div
+          ref={contentRef}
+          className="lyrics-container flex w-full animate-in flex-col gap-10 py-[50vh] duration-500 fade-in-0"
+        >
           {lyrics.map((lyric, index) => (
             <Line
               key={lyric.id}

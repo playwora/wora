@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Home01Icon,
+  Home02Icon,
   MusicNoteSquare01Icon,
   Playlist02Icon,
   SearchVisualIcon,
@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 
 const pages = [
   {
-    icon: Home01Icon,
+    icon: Home02Icon,
     label: "Home",
     href: "/",
   },

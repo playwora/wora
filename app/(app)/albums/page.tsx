@@ -51,29 +51,31 @@ function AlbumTile({
 
 export default function Home() {
   const router = useRouter();
-  const [albumss, setAlbumss] = useState<Album[]>([]);
+  const [albums, setAlbums] = useState<Album[]>([]);
+
   useEffect(() => {
-    const fetchAlbums = async () => {
-      const albums = await getAlbums();
-      setAlbumss(albums);
+    // Guards a response landing after the page has gone.
+    let cancelled = false;
+
+    (async () => {
+      const rows = await getAlbums();
+      if (!cancelled) setAlbums(rows);
+    })();
+
+    return () => {
+      cancelled = true;
     };
-    fetchAlbums();
   }, []);
 
   return (
     <div className="flex w-full flex-col gap-10">
       <div className="grid w-full grid-cols-5 gap-10">
-        {albumss.map((album, index) => (
+        {albums.map((album, index) => (
           <button
             key={album.id}
             type="button"
             aria-label={album.name ?? "Unknown Album"}
             className="border-none bg-transparent p-0"
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-              }
-            }}
             onClick={() => router.push(`/albums/view?id=${album.id}`)}
           >
             <AlbumTile album={album} index={index}>

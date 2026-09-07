@@ -27,20 +27,59 @@ import {
 } from "@/bindings";
 import { Slider } from "@/components/ui/slider";
 import { fetchLyrics, type Lyrics } from "@/lib/lyrics";
-import { BLUR_SWAP } from "@/lib/motion";
+import { BLUR_SWAP, PILL_SPRING } from "@/lib/motion";
 import { cn, convertTime } from "@/lib/utils";
 
-import { View } from "./lyrics/lyrics";
+import { PlainView, View } from "./lyrics/lyrics";
+import { Queue } from "./queue";
 
-/** The pill shared by every control cluster along the bottom bar. */
 const PILL_BASE =
-  "rounded-3xl bg-foreground/10 flex p-3 flex items-center justify-between backdrop-blur-3xl border-b-2 border-foreground/10 gap-2 p-3";
+  "flex items-center justify-between gap-2 rounded-3xl border-b-2 border-foreground/10 bg-foreground/10 p-3 backdrop-blur-3xl";
 
-/** With the hover transition. Never on something motion animates: `wora-ts` is
- * `transition-all`, so it fights motion for the same `transform`. */
 const PILL = `wora-ts ${PILL_BASE}`;
 
-/** Always present; only the label and icon change, and the pill resizes to fit. */
+/** Base UI hands back a tuple for range sliders and a bare number otherwise. */
+function sliderValue(value: number | readonly number[]) {
+  return Array.isArray(value) ? (value[0] ?? 0) : (value as number);
+}
+
+function Pill({
+  className,
+  ...props
+}: React.ComponentProps<typeof motion.div>) {
+  return (
+    <motion.div
+      transition={PILL_SPRING}
+      className={cn(PILL_BASE, className)}
+      {...props}
+    />
+  );
+}
+
+/** The side card. Lyrics and queue share its size, blur and edge fade. */
+function Panel({
+  open,
+  children,
+}: {
+  open: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        "absolute right-10 bottom-10 z-999 w-full max-w-[24.3%]",
+        open ? "block" : "hidden",
+      )}
+    >
+      <div className={PILL}>
+        <div className="h-[calc(100vh-110px)] w-full mask-y-from-80%">
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function FormatBadge({
   icon,
   label,
@@ -49,23 +88,20 @@ function FormatBadge({
   label: string;
 }) {
   return (
-    <motion.div
-      layout
-      transition={BLUR_SWAP.transition}
-      className={cn("h-full w-max overflow-hidden", PILL_BASE)}
-    >
+    <Pill layout className="h-full w-max overflow-hidden">
       <AnimatePresence mode="popLayout" initial={false}>
         <motion.div
           layout
           key={label}
           {...BLUR_SWAP}
+          transition={{ ...BLUR_SWAP.transition, layout: PILL_SPRING }}
           className="flex w-max items-center gap-2"
         >
           <HugeiconsIcon icon={icon} size={18} />
           <p className="text-xs text-nowrap">{label}</p>
         </motion.div>
       </AnimatePresence>
-    </motion.div>
+    </Pill>
   );
 }
 
@@ -83,9 +119,9 @@ function Player() {
   const [playing, setPlaying] = useState(false);
   const [volume, setVolume] = useState(1);
   const [lyrics, setLyrics] = useState<Lyrics | undefined>(undefined);
-  const [showLyrics, setShowLyrics] = useState(false);
+  const [panel, setPanel] = useState<"lyrics" | "queue" | null>(null);
+  const [currentPath, setCurrentPath] = useState<string>();
 
-  // Dashes match the placeholder the title and artist show before a track loads.
   const format = !file
     ? "----"
     : file.hi_res
@@ -95,7 +131,6 @@ function Player() {
         : "Lossy";
 
   useEffect(() => {
-    // `listen` resolves async: unmounting first would leave the subscription unremovable.
     let unlisten: (() => void) | undefined;
     let cancelled = false;
 
@@ -103,7 +138,10 @@ function Player() {
       const stop = await listen<{ path: string }>(
         "track-change",
         async (response) => {
-          const metadata = await commands.metadata(response.payload.path, true);
+          const { path } = response.payload;
+          setCurrentPath(path);
+
+          const metadata = await commands.metadata(path, true);
           if (metadata.status === "ok") {
             setLyrics(undefined);
             setFile(metadata.data.file[0]);
@@ -145,74 +183,99 @@ function Player() {
 
   return (
     <>
-      <div
-        className={cn(
-          "absolute right-10 bottom-10 z-999 mx-auto flex w-full max-w-[24.3%] flex-col gap-2",
-          showLyrics ? "block" : "hidden",
-        )}
-      >
-        <div className={PILL}>
-          <div className={cn("h-[calc(100vh-110px)] w-full mask-y-from-80%")}>
-            {lyrics?.lyrics ? (
-              <View
-                lyrics={lyrics?.lyrics}
-                time={position * 1000}
-                onSeek={async (timeInSeconds) => {
-                  const response = await commands.seek(timeInSeconds);
-                  if (response.status === "ok") {
-                    setPosition(timeInSeconds);
-                  }
-                }}
-              />
-            ) : (
-              <div className="flex h-full w-full flex-col items-center justify-center gap-4 py-[45vh]">
-                <HugeiconsIcon icon={WaveTriangleIcon} className="min-h-5" />
-                <p className="w-50 text-center font-sans text-xs font-medium text-pretty opacity-50">
-                  We could not find any lyrics for this song for now.
-                </p>
-              </div>
-            )}
+      <Panel open={panel === "lyrics"}>
+        {!lyrics?.lyrics ? (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-4 py-[45vh]">
+            <HugeiconsIcon icon={WaveTriangleIcon} className="min-h-5" />
+            <p className="w-50 text-center font-sans text-xs font-medium text-pretty opacity-50">
+              We could not find any lyrics for this song for now.
+            </p>
           </div>
-        </div>
-      </div>
+        ) : lyrics.type === "plain" ? (
+          <PlainView lyrics={lyrics.lyrics} />
+        ) : (
+          <View
+            lyrics={lyrics.lyrics}
+            time={position * 1000}
+            onSeek={async (timeInSeconds) => {
+              const response = await commands.seek(timeInSeconds);
+              if (response.status === "ok") {
+                setPosition(timeInSeconds);
+              }
+            }}
+          />
+        )}
+      </Panel>
+
+      <Panel open={panel === "queue"}>
+        <Queue open={panel === "queue"} currentPath={currentPath} />
+      </Panel>
+
       <div className="absolute right-0 bottom-10 left-0 z-999 mx-auto flex max-w-[45%] flex-col gap-2">
         <div className="flex h-8.5 w-full items-center justify-between gap-2">
-          {/* No `gap`: it would keep reserving 8px while the badge sits at `width: 0`. */}
           <div className="flex h-full items-center gap-2">
             <FormatBadge
               icon={file?.hi_res ? AudioWave01Icon : WaveTriangleIcon}
               label={format}
             />
-            {/* Also a `layout` element: the badge resizes by transform, so its real
-                box jumps and this would land in one step without it. */}
-            <motion.div
-              layout
-              transition={BLUR_SWAP.transition}
-              className={cn("group relative h-full w-fit", PILL_BASE)}
+            <Pill
+              layout="position"
+              initial="closed"
+              animate="closed"
+              whileHover="open"
+              className="relative h-full w-fit"
             >
               <HugeiconsIcon icon={VolumeHighIcon} size={18} />
-              <Slider
-                className="wora-ts -ml-2 w-0 group-hover:ml-0 group-hover:w-28"
-                value={[volume]}
-                min={0}
-                max={1}
-                step={0.01}
-                onValueChange={(v) => {
-                  const next = Array.isArray(v) ? (v[0] ?? 0) : (v ?? 0);
-                  setVolume(next);
-                  void commands.volume(next);
+              <motion.div
+                variants={{
+                  open: { width: 112, marginLeft: 0, transition: PILL_SPRING },
+                  closed: {
+                    width: 0,
+                    marginLeft: -8,
+                    transition: { ...PILL_SPRING, bounce: 0 },
+                  },
                 }}
-              />
-            </motion.div>
+                className="overflow-hidden"
+              >
+                <Slider
+                  className="w-28"
+                  value={[volume]}
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  onValueChange={(v) => {
+                    const next = sliderValue(v);
+                    setVolume(next);
+                    void commands.volume(next);
+                  }}
+                />
+              </motion.div>
+            </Pill>
           </div>
           <div className={cn("relative h-full w-fit gap-4!", PILL)}>
             <HugeiconsIcon icon={InformationCircleIcon} size={16} />
             <HugeiconsIcon
               icon={AiMicIcon}
               size={16}
-              onClick={() => setShowLyrics(!showLyrics)}
+              className={cn(
+                "cursor-pointer",
+                panel === "lyrics" ? "text-foreground" : "text-foreground/50",
+              )}
+              onClick={() =>
+                setPanel((open) => (open === "lyrics" ? null : "lyrics"))
+              }
             />
-            <HugeiconsIcon icon={Menu03Icon} size={16} />
+            <HugeiconsIcon
+              icon={Menu03Icon}
+              size={16}
+              className={cn(
+                "cursor-pointer",
+                panel === "queue" ? "text-foreground" : "text-foreground/50",
+              )}
+              onClick={() =>
+                setPanel((open) => (open === "queue" ? null : "queue"))
+              }
+            />
           </div>
         </div>
         <div className={cn("relative h-16.5 w-full gap-10!", PILL)}>
@@ -220,16 +283,16 @@ function Player() {
             <div className="wora-ts relative aspect-square size-11 cursor-pointer hover:origin-bottom-right hover:scale-200">
               <Image
                 src={cover ? convertFileSrc(cover) : "/album.png"}
-                alt="scroll-indicator"
+                alt=""
                 fill
                 className="rounded-xl"
               />
             </div>
             <div className="flex w-full flex-col overflow-hidden mask-r-from-75% text-nowrap">
               <p className="flex items-center gap-2 text-sm font-medium text-foreground">
-                {music?.title}
+                {music.title}
               </p>
-              <p className="text-xs text-foreground/50">{music?.artist}</p>
+              <p className="text-xs text-foreground/50">{music.artist}</p>
             </div>
           </div>
           <div className="wora-ts relative flex h-full w-full flex-col items-center justify-end gap-1.5 px-2 py-px">
@@ -238,36 +301,25 @@ function Player() {
               <HugeiconsIcon
                 icon={Backward02Icon}
                 size={18}
-                onClick={async () => {
-                  // The backend picks restart vs. step back; the poll keeps the UI in step.
-                  await commands.previous();
-                }}
+                // The backend picks restart vs. step back; the poll keeps the UI in step.
+                onClick={() => void commands.previous()}
               />
               <HugeiconsIcon
                 icon={playing ? PauseIcon : PlayIcon}
                 onClick={async () => {
-                  if (playing) {
-                    await commands.pause().then((response) => {
-                      if (response.status === "ok") {
-                        setPlaying(false);
-                      }
-                    });
-                  } else {
-                    await commands.play().then((response) => {
-                      if (response.status === "ok") {
-                        setPlaying(true);
-                      }
-                    });
-                  }
+                  const next = !playing;
+                  const response = next
+                    ? await commands.play()
+                    : await commands.pause();
+
+                  if (response.status === "ok") setPlaying(next);
                 }}
                 size={20}
               />
               <HugeiconsIcon
                 icon={Forward02Icon}
                 size={18}
-                onClick={async () => {
-                  await commands.next();
-                }}
+                onClick={() => void commands.next()}
               />
               <HugeiconsIcon icon={HeartAddIcon} className="ml-4" size={14} />
             </div>
@@ -282,14 +334,11 @@ function Player() {
               max={Math.max(file?.duration ?? 0, 1)}
               step={1}
               className="w-full"
-              onValueChange={(v) => {
-                const next = Array.isArray(v) ? (v[0] ?? 0) : (v ?? 0);
-                setPosition(next);
-              }}
-              onValueCommitted={async (v: number | readonly number[]) => {
-                const target = Array.isArray(v) ? (v[0] ?? 0) : (v ?? 0);
+              onValueChange={(v) => setPosition(sliderValue(v))}
+              onValueCommitted={(v) => {
+                const target = sliderValue(v);
                 setPosition(target);
-                await commands.seek(target);
+                void commands.seek(target);
               }}
             />
           </div>

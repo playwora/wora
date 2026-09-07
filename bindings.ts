@@ -5,15 +5,20 @@ import { invoke as __TAURI_INVOKE } from "@tauri-apps/api/core";
 /** Commands */
 export const commands = {
 	read: (paths: string[]) => typedError<TrackMetadata[], string>(__TAURI_INVOKE("read", { paths })),
-	play: () => typedError<string, string>(__TAURI_INVOKE("play")),
-	pause: () => typedError<string, string>(__TAURI_INVOKE("pause")),
+	play: () => typedError<null, string>(__TAURI_INVOKE("play")),
+	pause: () => typedError<null, string>(__TAURI_INVOKE("pause")),
 	metadata: (path: string, cover: boolean | null) => typedError<TrackMetadata, string>(__TAURI_INVOKE("metadata", { path, cover })),
-	seek: (seekTime: number | null) => typedError<string, string>(__TAURI_INVOKE("seek", { seekTime })),
+	seek: (seekTime: number | null) => typedError<null, string>(__TAURI_INVOKE("seek", { seekTime })),
 	position: () => typedError<number | null, string>(__TAURI_INVOKE("position")),
-	volume: (level: number | null) => typedError<string, string>(__TAURI_INVOKE("volume", { level })),
-	next: () => typedError<string, string>(__TAURI_INVOKE("next")),
-	previous: () => typedError<string, string>(__TAURI_INVOKE("previous")),
-	append: (paths: string[]) => typedError<string, string>(__TAURI_INVOKE("append", { paths })),
+	volume: (level: number | null) => typedError<null, string>(__TAURI_INVOKE("volume", { level })),
+	next: () => typedError<null, string>(__TAURI_INVOKE("next")),
+	previous: () => typedError<null, string>(__TAURI_INVOKE("previous")),
+	/**  Unused by the UI today; kept deliberately for a future "Add to queue". */
+	append: (paths: string[]) => typedError<null, string>(__TAURI_INVOKE("append", { paths })),
+	/**  Replaces the queue outright: the clicked track, then everything after it. */
+	replace: (paths: string[]) => typedError<null, string>(__TAURI_INVOKE("replace", { paths })),
+	/**  What is queued, plus the index playing now; paths are resolved by the UI. */
+	queue: () => typedError<QueueSnapshot, string>(__TAURI_INVOKE("queue")),
 };
 
 /* Types */
@@ -38,6 +43,12 @@ export type MusicTags = {
 	album: AlbumTags,
 	track: number,
 	disc: number,
+};
+
+/**  What is queued and where playback sits in it; the UI resolves paths itself. */
+export type QueueSnapshot = {
+	paths: string[],
+	index: number,
 };
 
 export type TrackMetadata = {

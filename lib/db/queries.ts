@@ -1,4 +1,4 @@
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 
 import { db } from "./proxy";
 import { albums, songs } from "./schema";
@@ -29,3 +29,25 @@ export const getAlbumSongs = async (id: number) => {
 
 /** A row as `getAlbumSongs` actually returns it. */
 export type Song = Awaited<ReturnType<typeof getAlbumSongs>>[number];
+
+/**
+ * Resolves an arbitrary set of paths, for turning a queue into library rows.
+ * Joined to albums so a row carries its cover without a second lookup.
+ */
+export const getSongsByPaths = async (paths: string[]) => {
+  if (paths.length === 0) return [];
+  return await db
+    .select({
+      path: songs.path,
+      name: songs.name,
+      artist: songs.artist,
+      duration: songs.duration,
+      cover: albums.cover,
+    })
+    .from(songs)
+    .leftJoin(albums, eq(songs.album, albums.id))
+    .where(inArray(songs.path, paths));
+};
+
+/** A row as `getSongsByPaths` returns it — the album cover comes along. */
+export type QueueSong = Awaited<ReturnType<typeof getSongsByPaths>>[number];

@@ -18,8 +18,16 @@ export const REVEAL_ON_MOUNT = {
 
 /** Content swapping out for other content: blur, fade and a small lift. */
 export const BLUR_SWAP = {
-  initial: { opacity: 0, y: 5, filter: "blur(10px)" },
+  initial: { opacity: 0, y: 5, filter: "blur(12px)" },
   animate: { opacity: 1, y: 0, filter: "blur(0px)" },
-  exit: { opacity: 0, y: 5, filter: "blur(10px)" },
+  exit: { opacity: 0, y: 5, filter: "blur(12px)" },
   transition: { duration: 0.3 },
 };
+
+/** Springy resize for the player's pills, shared so they move as one system.
+ * `bounce` is the overshoot: 0 settles flat, 0.4 visibly springs past and back. */
+export const PILL_SPRING = {
+  type: "spring",
+  duration: 0.5,
+  bounce: 0.25,
+} as const;

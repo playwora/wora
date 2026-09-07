@@ -44,6 +44,8 @@ rodio = "0.22.2"
 fix-path-env = { git = "https://github.com/tauri-apps/fix-path-env-rs" }
 souvlaki = "0.8.3"
 url = "2.5.8"
+discord-rich-presence = "1.1.0"
+reqwest = { version = "0.13", features = ["blocking", "json"] }
 
 # Unoptimised image decoding is unusable: 5.1s for one 3000x3000 cover in a stock debug build.
 [profile.dev.package.image]

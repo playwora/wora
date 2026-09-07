@@ -91,11 +91,7 @@ fn cache_cover(app: &AppHandle, album: &AlbumTags, picture: &Picture) -> Option<
         .map_err(|e| eprintln!("Failed to resolve app data dir: {}", e))
         .ok()?
         .join("albums");
-    let file = directory.join(format!(
-        "{:016x}-{}.jpg",
-        hasher.finish(),
-        COVER_MAX_EDGE
-    ));
+    let file = directory.join(format!("{:016x}-{}.jpg", hasher.finish(), COVER_MAX_EDGE));
 
     if file.exists() {
         return Some(file.to_string_lossy().into_owned());
@@ -113,8 +109,8 @@ fn cache_cover(app: &AppHandle, album: &AlbumTags, picture: &Picture) -> Option<
     };
 
     let mut encoded = Vec::new();
-    if let Err(e) = JpegEncoder::new_with_quality(&mut encoded, COVER_QUALITY)
-        .encode_image(&resized.to_rgb8())
+    if let Err(e) =
+        JpegEncoder::new_with_quality(&mut encoded, COVER_QUALITY).encode_image(&resized.to_rgb8())
     {
         eprintln!("Failed to encode cover for {}: {}", album.name, e);
         return None;
@@ -140,81 +136,80 @@ fn cache_cover(app: &AppHandle, album: &AlbumTags, picture: &Picture) -> Option<
     Some(file.to_string_lossy().into_owned())
 }
 
-pub(crate) fn read_metadata(app: &AppHandle, path: String, want_cover: bool) -> Result<TrackMetadata, String> {
-    match Probe::open(&path).and_then(|p| p.read()) {
-        Ok(tagged) => {
-            let properties = tagged.properties();
-            let tags_vec: Vec<MusicTags> = tagged
-                .tags()
-                .last()
-                .map(|t| {
-                    let name = t
-                        .get_string(ItemKey::AlbumTitle)
-                        .unwrap_or_default()
-                        .to_string();
+pub(crate) fn read_metadata(
+    app: &AppHandle,
+    path: String,
+    want_cover: bool,
+) -> Result<TrackMetadata, String> {
+    let tagged = Probe::open(&path)
+        .and_then(|probe| probe.read())
+        .map_err(|e| format!("failed to read {}: {}", path, e))?;
 
-                    let artist = t
-                        .get_string(ItemKey::AlbumArtist)
-                        .unwrap_or("Unknown Artist")
-                        .to_string();
+    let properties = tagged.properties();
+    let tags_vec: Vec<MusicTags> = tagged
+        .tags()
+        .last()
+        .map(|t| {
+            let name = t
+                .get_string(ItemKey::AlbumTitle)
+                .unwrap_or_default()
+                .to_string();
 
-                    let year = t
-                        .get_string(ItemKey::RecordingDate)
-                        .unwrap_or_default()
-                        .parse::<u32>()
-                        .unwrap_or_default();
+            let artist = t
+                .get_string(ItemKey::AlbumArtist)
+                .unwrap_or("Unknown Artist")
+                .to_string();
 
-                    MusicTags {
-                        title: t
-                            .get_string(ItemKey::TrackTitle)
-                            .unwrap_or_default()
-                            .to_string(),
+            let year = t
+                .get_string(ItemKey::RecordingDate)
+                .unwrap_or_default()
+                .parse::<u32>()
+                .unwrap_or_default();
 
-                        artist: t
-                            .get_string(ItemKey::TrackArtist)
-                            .unwrap_or_default()
-                            .to_string(),
+            MusicTags {
+                title: t
+                    .get_string(ItemKey::TrackTitle)
+                    .unwrap_or_default()
+                    .to_string(),
 
-                        album: AlbumTags {
-                            name,
-                            artist,
-                            year,
-                        },
-                        track: tag_number(t, ItemKey::TrackNumber),
-                        disc: tag_number(t, ItemKey::DiscNumber),
-                    }
-                })
-                .into_iter()
-                .collect();
+                artist: t
+                    .get_string(ItemKey::TrackArtist)
+                    .unwrap_or_default()
+                    .to_string(),
 
-            let file_vec = vec![FileTags {
-                path: path.clone(),
-                duration: properties.duration().as_secs_f64(),
-                sample_rate: properties.sample_rate().unwrap_or_default(),
-                bit_depth: properties.bit_depth().unwrap_or_default(),
-                lossless: is_lossless(tagged.file_type(), properties.bit_depth()),
-                // Only meaningful alongside `lossless`: lossy files report high rates too.
-                hi_res: is_lossless(tagged.file_type(), properties.bit_depth())
-                    && is_hi_res(properties.bit_depth(), properties.sample_rate()),
-            }];
+                album: AlbumTags { name, artist, year },
+                track: tag_number(t, ItemKey::TrackNumber),
+                disc: tag_number(t, ItemKey::DiscNumber),
+            }
+        })
+        .into_iter()
+        .collect();
 
-            let cover = if want_cover {
-                tagged
-                    .tags()
-                    .iter()
-                    .find_map(|t| t.pictures().first())
-                    .zip(tags_vec.first())
-                    .and_then(|(picture, tags)| cache_cover(app, &tags.album, picture))
-            } else {
-                None
-            };
+    let lossless = is_lossless(tagged.file_type(), properties.bit_depth());
+    let file_vec = vec![FileTags {
+        path: path.clone(),
+        duration: properties.duration().as_secs_f64(),
+        sample_rate: properties.sample_rate().unwrap_or_default(),
+        bit_depth: properties.bit_depth().unwrap_or_default(),
+        lossless,
+        // Only meaningful alongside `lossless`: lossy files report high rates too.
+        hi_res: lossless && is_hi_res(properties.bit_depth(), properties.sample_rate()),
+    }];
 
-            Ok(TrackMetadata {
-                tags: tags_vec,
-                file: file_vec,
-                cover,
-            })
-        }
-        Err(e) => Err(format!("failed to read {}: {}", path, e)),
-    }
+    let cover = if want_cover {
+        tagged
+            .tags()
+            .iter()
+            .find_map(|t| t.pictures().first())
+            .zip(tags_vec.first())
+            .and_then(|(picture, tags)| cache_cover(app, &tags.album, picture))
+    } else {
+        None
+    };
+
+    Ok(TrackMetadata {
+        tags: tags_vec,
+        file: file_vec,
+        cover,
+    })
 }

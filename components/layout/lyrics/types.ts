@@ -1,5 +1,3 @@
-import type React from "react";
-
 export interface LyricProps {
   id: string;
   text: string;
@@ -19,8 +17,6 @@ export interface ViewProps {
   time: number;
   onSeek?: (timeInSeconds: number) => void;
 }
-
-export type CSSVarStyle = React.CSSProperties;
 
 export interface LineProps {
   lyric: LyricProps;

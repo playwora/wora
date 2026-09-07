@@ -1,5 +1,6 @@
 //! The audio thread, the queue, and the OS media controls.
 
+use crate::discord::{DiscordPresence, Presence};
 use rodio::{
     source::SeekError, ChannelCount, Decoder, DeviceSinkBuilder, Float, Player, Sample, SampleRate,
     Source,
@@ -8,6 +9,7 @@ use serde::Serialize;
 use souvlaki::{
     MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig,
 };
+use specta::Type;
 use std::{
     fs::File,
     sync::{
@@ -21,6 +23,13 @@ use std::{
 use tauri::{AppHandle, Emitter};
 
 use crate::library::read_metadata;
+
+/// What is queued and where playback sits in it; the UI resolves paths itself.
+#[derive(Debug, Serialize, Type, Clone)]
+pub(crate) struct QueueSnapshot {
+    pub paths: Vec<String>,
+    pub index: u32,
+}
 
 #[derive(Debug, Serialize, Clone)]
 struct TrackChangeEvent {
@@ -111,19 +120,14 @@ fn enqueue(
     index: usize,
     path: &str,
 ) {
-    let file = match File::open(path) {
-        Ok(f) => f,
+    // `try_from` sets byte length, marks the stream seekable, and keeps gapless trimming.
+    let decoder = match File::open(path)
+        .map_err(|e| e.to_string())
+        .and_then(|file| Decoder::try_from(file).map_err(|e| e.to_string()))
+    {
+        Ok(decoder) => decoder,
         Err(e) => {
-            eprintln!("Failed to open {}: {}", path, e);
-            return;
-        }
-    };
-
-    // Sets byte length, marks the stream seekable, and leaves gapless trimming on.
-    let decoder = match Decoder::try_from(file) {
-        Ok(d) => d,
-        Err(e) => {
-            eprintln!("Failed to decode {}: {}", path, e);
+            eprintln!("Failed to enqueue {}: {}", path, e);
             return;
         }
     };
@@ -172,6 +176,8 @@ enum PlayerCommand {
     Position(Sender<f64>),
     Volume(f64),
     Append(Vec<String>),
+    Replace(Vec<String>),
+    Queue(Sender<QueueSnapshot>),
     Next,
     Previous,
 }
@@ -190,6 +196,8 @@ impl PlayerHandle {
         // Emitting crosses the IPC boundary, which must not happen on the audio thread.
         let commands = tx.clone();
         let controls_playing = is_playing.clone();
+        // `None` unless an application id is configured; every send then no-ops.
+        let discord = DiscordPresence::new();
 
         thread::spawn(move || {
             let mut controls = MediaControls::new(PlatformConfig {
@@ -238,14 +246,12 @@ impl PlayerHandle {
             while let Ok(update) = media_rx.recv() {
                 match update {
                     MediaUpdate::Track(path) => {
-                        if let Err(e) = app.emit(
-                            "track-change",
-                            TrackChangeEvent { path: path.clone() },
-                        ) {
+                        if let Err(e) =
+                            app.emit("track-change", TrackChangeEvent { path: path.clone() })
+                        {
                             eprintln!("Failed to emit track-change: {}", e);
                         }
 
-                        let Some(controls) = controls.as_mut() else { continue };
                         // A second tag read, off the audio thread and warm by now.
                         let Ok(metadata) = read_metadata(&app, path, true) else {
                             continue;
@@ -260,6 +266,19 @@ impl PlayerHandle {
                             .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
                             .map(Duration::from_secs_f64);
 
+                        if let (Some(discord), Some(tags)) = (discord.as_ref(), tags) {
+                            discord.send(Presence::Track {
+                                title: tags.title.clone(),
+                                artist: tags.artist.clone(),
+                                album: tags.album.name.clone(),
+                                album_artist: tags.album.artist.clone(),
+                                duration,
+                            });
+                        }
+
+                        let Some(controls) = controls.as_mut() else {
+                            continue;
+                        };
                         let result = controls.set_metadata(MediaMetadata {
                             title: tags.map(|tags| tags.title.as_str()),
                             artist: tags.map(|tags| tags.artist.as_str()),
@@ -273,7 +292,13 @@ impl PlayerHandle {
                         }
                     }
                     MediaUpdate::Playback { playing, position } => {
-                        let Some(controls) = controls.as_mut() else { continue };
+                        if let Some(discord) = discord.as_ref() {
+                            discord.send(Presence::Playback { playing, position });
+                        }
+
+                        let Some(controls) = controls.as_mut() else {
+                            continue;
+                        };
                         let progress = Some(MediaPosition(position));
                         let result = controls.set_playback(if playing {
                             MediaPlayback::Playing { progress }
@@ -325,6 +350,12 @@ impl PlayerHandle {
                             position: player.get_pos(),
                         });
                     }
+                    PlayerCommand::Queue(reply_tx) => {
+                        let _ = reply_tx.send(QueueSnapshot {
+                            paths: queue.clone(),
+                            index: playing.load(Ordering::Relaxed) as u32,
+                        });
+                    }
                     PlayerCommand::Position(reply_tx) => {
                         let _ = reply_tx.send(player.get_pos().as_secs_f64());
                     }
@@ -343,6 +374,36 @@ impl PlayerHandle {
                             queue.push(p);
                         }
                     }
+                    // Selecting a track drops whatever was queued, as Spotify and Music do.
+                    PlayerCommand::Replace(paths) => {
+                        // `stop` not `clear`: appending drains a stopped queue, but races a clear.
+                        player.stop();
+                        queue.clear();
+                        playing.store(0, Ordering::Relaxed);
+
+                        // Start on the first track and build the rest behind it.
+                        // Every `enqueue` probes a file and parses its headers, so
+                        // queueing a whole album before `play` delayed the first
+                        // note by the cost of every track in it.
+                        let mut rest = paths.into_iter();
+                        let Some(first) = rest.next() else { continue };
+
+                        enqueue(&player, &media_tx, &playing, 0, &first);
+                        queue.push(first);
+
+                        player.play();
+                        is_playing.store(true, Ordering::Relaxed);
+                        let _ = media_tx.send(MediaUpdate::Playback {
+                            playing: true,
+                            position: Duration::ZERO,
+                        });
+
+                        // Well before the first track ends, so the boundary stays gapless.
+                        for path in rest {
+                            enqueue(&player, &media_tx, &playing, queue.len(), &path);
+                            queue.push(path);
+                        }
+                    }
                     // Leaves the rest of the queue intact, so the next boundary stays gapless.
                     PlayerCommand::Next => player.skip_one(),
                     PlayerCommand::Previous => {
@@ -356,9 +417,7 @@ impl PlayerHandle {
                         } else {
                             // `stop` not `clear`: `append` drains a stopped queue, but races a pending clear.
                             player.stop();
-                            for (offset, path) in
-                                queue.iter().enumerate().skip(index - 1)
-                            {
+                            for (offset, path) in queue.iter().enumerate().skip(index - 1) {
                                 enqueue(&player, &media_tx, &playing, offset, path);
                             }
                             player.play();
@@ -376,59 +435,61 @@ impl PlayerHandle {
         Ok(Self { tx })
     }
 
-    pub(crate) fn play(&self) -> Result<(), String> {
+    /// Fire and forget; the only failure is the audio thread being gone.
+    fn send(&self, command: PlayerCommand) -> Result<(), String> {
         self.tx
-            .send(PlayerCommand::Play)
-            .map_err(|e| format!("Failed to send play command: {}", e))
+            .send(command)
+            .map_err(|_| "Audio thread stopped".to_string())
+    }
+
+    /// Sends a command carrying a reply channel and waits on the answer.
+    fn request<T>(&self, command: impl FnOnce(Sender<T>) -> PlayerCommand) -> Result<T, String> {
+        let (reply_tx, reply_rx) = channel();
+        self.send(command(reply_tx))?;
+        reply_rx
+            .recv()
+            .map_err(|_| "Audio thread stopped".to_string())
+    }
+
+    pub(crate) fn play(&self) -> Result<(), String> {
+        self.send(PlayerCommand::Play)
     }
 
     pub(crate) fn pause(&self) -> Result<(), String> {
-        self.tx
-            .send(PlayerCommand::Pause)
-            .map_err(|e| format!("Failed to send pause command: {}", e))
-    }
-
-    pub(crate) fn seek(&self, seek_time: f64) -> Result<(), String> {
-        let (tx, rx) = channel::<Result<(), String>>();
-        self.tx
-            .send(PlayerCommand::Seek(seek_time, tx))
-            .map_err(|e| format!("Failed to send seek command: {}", e))?;
-        rx.recv()
-            .map_err(|e| format!("Failed to receive seek result: {}", e))?
-    }
-
-    pub(crate) fn position(&self) -> Result<f64, String> {
-        let (tx, rx) = channel::<f64>();
-        self.tx
-            .send(PlayerCommand::Position(tx))
-            .map_err(|e| format!("Failed to send position command: {}", e))?;
-        rx.recv()
-            .map_err(|e| format!("Failed to receive position: {}", e))
-    }
-
-    pub(crate) fn volume(&self, level: f64) -> Result<(), String> {
-        self.tx
-            .send(PlayerCommand::Volume(level))
-            .map_err(|e| format!("Failed to send volume command: {}", e))
+        self.send(PlayerCommand::Pause)
     }
 
     pub(crate) fn next(&self) -> Result<(), String> {
-        self.tx
-            .send(PlayerCommand::Next)
-            .map_err(|e| format!("Failed to send next command: {}", e))
+        self.send(PlayerCommand::Next)
     }
 
     pub(crate) fn previous(&self) -> Result<(), String> {
-        self.tx
-            .send(PlayerCommand::Previous)
-            .map_err(|e| format!("Failed to send previous command: {}", e))
+        self.send(PlayerCommand::Previous)
+    }
+
+    pub(crate) fn volume(&self, level: f64) -> Result<(), String> {
+        self.send(PlayerCommand::Volume(level))
     }
 
     pub(crate) fn append(&self, paths: Vec<String>) -> Result<(), String> {
-        self.tx
-            .send(PlayerCommand::Append(paths))
-            .map_err(|e| format!("Failed to send append command: {}", e))
+        self.send(PlayerCommand::Append(paths))
+    }
+
+    pub(crate) fn replace(&self, paths: Vec<String>) -> Result<(), String> {
+        self.send(PlayerCommand::Replace(paths))
+    }
+
+    pub(crate) fn seek(&self, seek_time: f64) -> Result<(), String> {
+        self.request(|reply| PlayerCommand::Seek(seek_time, reply))?
+    }
+
+    pub(crate) fn position(&self) -> Result<f64, String> {
+        self.request(PlayerCommand::Position)
+    }
+
+    pub(crate) fn queue(&self) -> Result<QueueSnapshot, String> {
+        self.request(PlayerCommand::Queue)
     }
 }
 
-pub(crate) type PlayerState = Arc<Mutex<Option<PlayerHandle>>>;
+pub(crate) type PlayerState = Mutex<Option<PlayerHandle>>;
