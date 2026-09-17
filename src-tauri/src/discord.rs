@@ -1,5 +1,4 @@
-//! Discord Rich Presence, on its own thread: the IPC handshake and the iTunes
-//! artwork lookup both block, and neither may reach the audio or media threads.
+// @hiaaryan: Discord Rich Presence on its own thread: the handshake and artwork lookup both block.
 
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
@@ -13,28 +12,26 @@ use discord_rich_presence::error::Error as RpcError;
 use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
 use serde::Deserialize;
 
-/// Application id from discord.com/developers/applications.
-/// Presence stays disabled while this is empty, so the app runs fine without one.
+// @hiaaryan: Application id from discord.com/developers/applications; empty disables presence.
 const APP_ID: &str = "1243707416588320800";
 
-/// Art Assets key on that same application, used when iTunes has no match.
+// @hiaaryan: Art Assets key on that same application, used when iTunes has no match.
 const FALLBACK_IMAGE: &str = "wora-logo";
 
-/// Discord rate-limits presence writes, so bursts are coalesced rather than sent.
+// @hiaaryan: Discord rate-limits presence writes, so bursts are coalesced rather than sent.
 const MIN_UPDATE_INTERVAL: Duration = Duration::from_millis(1500);
 
-/// Discord is closed or dropped us; retry, but not hot.
+// @hiaaryan: Discord is closed or dropped us; retry, but not hot.
 const RECONNECT_INTERVAL: Duration = Duration::from_secs(15);
 
-/// Measured across a mixed library: the JP store returned no artist match for any of
-/// Rumours, The Wall, Main Hoon Na or Rockstar, where US matched all four.
+// @hiaaryan: Measured: the JP store matched none of Rumours, The Wall, Main Hoon Na or Rockstar; US all.
 const STOREFRONT: &str = "US";
 
-/// Apple's CDN encodes the size in the path, so a bigger cover costs nothing.
+// @hiaaryan: Apple's CDN encodes the size in the path, so a bigger cover costs nothing.
 const ARTWORK_SMALL: &str = "100x100bb";
 const ARTWORK_LARGE: &str = "512x512bb";
 
-/// Discord rejects anything outside this range.
+// @hiaaryan: Discord rejects anything outside this range.
 const MIN_FIELD: usize = 2;
 const MAX_FIELD: usize = 128;
 
@@ -58,7 +55,7 @@ pub(crate) struct DiscordPresence {
 }
 
 impl DiscordPresence {
-    /// `None` when no application id is configured; callers then skip presence entirely.
+    // @hiaaryan: `None` when no application id is configured; callers then skip presence entirely.
     pub(crate) fn new() -> Option<Self> {
         if APP_ID.is_empty() {
             return None;
@@ -74,7 +71,7 @@ impl DiscordPresence {
     }
 }
 
-/// The track currently being presented, plus its resolved cover.
+// @hiaaryan: The track currently being presented, plus its resolved cover.
 struct Current {
     title: String,
     artist: String,
@@ -82,7 +79,7 @@ struct Current {
     image: Option<String>,
 }
 
-/// Mirrors the player so a resume can rebuild timestamps without another poll.
+// @hiaaryan: Mirrors the player so a resume can rebuild timestamps without another poll.
 struct State {
     current: Option<Current>,
     playing: bool,
@@ -104,7 +101,7 @@ fn run(rx: Receiver<Presence>) {
     while let Ok(update) = rx.recv() {
         apply(&mut state, &mut artwork, update);
 
-        // Fold everything already queued before touching the socket.
+        // @hiaaryan: Fold everything already queued before touching the socket.
         loop {
             match rx.try_recv() {
                 Ok(next) => apply(&mut state, &mut artwork, next),
@@ -125,7 +122,7 @@ fn run(rx: Receiver<Presence>) {
             last_connect_attempt = Some(Instant::now());
             match client.connect() {
                 Ok(()) => connected = true,
-                // Discord simply isn't running; that is not an error worth logging loudly.
+                // @hiaaryan: Discord simply isn't running; not worth logging loudly.
                 Err(_) => continue,
             }
         }
@@ -156,7 +153,7 @@ fn apply(state: &mut State, artwork: &mut HashMap<String, Option<String>>, updat
             album_artist,
             duration,
         } => {
-            // Album artist is the composer on soundtracks; fall back when it is untagged.
+            // @hiaaryan: Album artist is the composer on soundtracks; fall back when untagged.
             let searched = if album_artist.is_empty() {
                 &artist
             } else {
@@ -184,7 +181,7 @@ fn write(client: &mut DiscordIpcClient, state: &State) -> Result<(), RpcError> {
         return client.clear_activity();
     };
 
-    // Matches the Deno original: nothing is shown while paused.
+    // @hiaaryan: Matches the Deno original: nothing is shown while paused.
     if !state.playing {
         return client.clear_activity();
     }
@@ -206,7 +203,7 @@ fn write(client: &mut DiscordIpcClient, state: &State) -> Result<(), RpcError> {
 
     let activity = Activity::new()
         .activity_type(ActivityType::Listening)
-        // Puts the artist in the member list rather than the app name.
+        // @hiaaryan: Puts the artist in the member list rather than the app name.
         .status_display_type(StatusDisplayType::State)
         .details(title.as_str())
         .state(artist.as_str())
@@ -216,7 +213,7 @@ fn write(client: &mut DiscordIpcClient, state: &State) -> Result<(), RpcError> {
     client.set_activity(activity)
 }
 
-/// Pads short values and truncates long ones; Discord rejects anything else.
+// @hiaaryan: Pads short values and truncates long ones; Discord rejects anything else.
 fn clamp(value: &str) -> String {
     let count = value.chars().count();
     if count < MIN_FIELD {
@@ -229,7 +226,7 @@ fn clamp(value: &str) -> String {
     }
 }
 
-/// Cached per album; one record resolves to one cover.
+// @hiaaryan: Cached per album; one record resolves to one cover.
 fn lookup_artwork(
     cache: &mut HashMap<String, Option<String>>,
     album: &str,
@@ -249,8 +246,7 @@ fn lookup_artwork(
     found
 }
 
-/// Lowercased, punctuation turned into separators, whitespace collapsed. Both sides
-/// of a comparison go through it, so "A.R. Rahman" and "A.R.Rahman" agree.
+// @hiaaryan: Lowercased, punctuation to separators; both sides run through it so "A.R. Rahman" agrees.
 fn normalize(value: &str) -> String {
     let cleaned: String = value
         .to_lowercase()
@@ -261,13 +257,13 @@ fn normalize(value: &str) -> String {
     cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Either side may carry an edition or soundtrack suffix the other lacks.
+// @hiaaryan: Either side may carry an edition or soundtrack suffix the other lacks.
 fn loosely_equal(a: &str, b: &str) -> bool {
     let (a, b) = (normalize(a), normalize(b));
     !a.is_empty() && !b.is_empty() && (a.contains(&b) || b.contains(&a))
 }
 
-/// "Album (Deluxe Edition)" is retried as "Album" when the full name finds nothing.
+// @hiaaryan: "Album (Deluxe Edition)" is retried as "Album" when the full name finds nothing.
 fn without_edition(album: &str) -> Option<&str> {
     let trimmed = album.trim_end();
     let open = trimmed.strip_suffix(')')?.rfind('(')?;
@@ -290,8 +286,7 @@ struct SearchResult {
     artwork_url100: Option<String>,
 }
 
-/// Searches albums, not songs: only the cover is wanted and one lookup serves the record.
-/// Both the name and the artist must match, so a same-named single cannot win.
+// @hiaaryan: Searches albums, not songs: name and artist must match, so a same-named single cannot win.
 fn search_itunes(album: &str, album_artist: &str) -> Option<String> {
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(6))
@@ -352,7 +347,7 @@ mod tests {
         assert_eq!(normalize("A.R. Rahman"), "a r rahman");
         assert_eq!(normalize("A.R.Rahman"), "a r rahman");
         assert_eq!(normalize("  Kabhi   Khushi  "), "kabhi khushi");
-        // Accents survive: they are alphanumeric, and tags usually carry them too.
+        // @hiaaryan: Accents survive: they are alphanumeric, and tags usually carry them too.
         assert_eq!(normalize("Sigur Rós!"), "sigur rós");
         assert_eq!(
             normalize("Godspeed You! Black Emperor"),
@@ -383,7 +378,7 @@ mod tests {
 
     #[test]
     fn cache_key_separates_albums_not_format_args() {
-        // `\u{1}` must stay an escape, not a positional argument.
+        // @hiaaryan: `\u{1}` must stay an escape, not a positional argument.
         let key = format!(
             "{}\u{1}{}",
             normalize("Queen"),

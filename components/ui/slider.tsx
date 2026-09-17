@@ -5,6 +5,11 @@ import type * as React from "react";
 
 import { cn } from "@/lib/utils";
 
+// @hiaaryan: Base UI hands back a tuple for range sliders and a bare number otherwise.
+function sliderValue(value: number | readonly number[]) {
+  return Array.isArray(value) ? (value[0] ?? 0) : (value as number);
+}
+
 function Slider({
   className,
   defaultValue,
@@ -32,14 +37,11 @@ function Slider({
         >
           <SliderBase.Indicator className="wora-ts absolute h-full w-auto rounded-full bg-foreground duration-150!" />
         </SliderBase.Track>
-        {/* Base UI drives all pointer interaction through the thumb: with none
-            rendered, no thumb is ever "closest" to the press, so the control
-            ignores clicks and drags entirely. Kept invisible to preserve the
-            bare-track look, and revealed on keyboard focus. */}
+        {/* @hiaaryan: Base UI routes pointer input through the thumb; without one the slider is dead. Shown on focus. */}
         <SliderBase.Thumb className="wora-ts size-3 rounded-full bg-foreground opacity-0 outline-none focus-visible:opacity-100" />
       </SliderBase.Control>
     </SliderBase.Root>
   );
 }
 
-export { Slider };
+export { Slider, sliderValue };

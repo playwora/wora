@@ -1,4 +1,4 @@
-//! Reading tags off disk and caching album art.
+// @hiaaryan: Reading tags off disk and caching album art.
 
 use image::{codecs::jpeg::JpegEncoder, imageops::FilterType};
 use lofty::{
@@ -43,7 +43,7 @@ pub struct FileTags {
     pub hi_res: bool,
 }
 
-/// Reads a positional tag, which is sometimes written "5/12"; 0 means untagged.
+// @hiaaryan: Reads a positional tag, which is sometimes written "5/12"; 0 means untagged.
 fn tag_number(tag: &lofty::tag::Tag, key: ItemKey) -> u32 {
     tag.get_string(key)
         .and_then(|value| value.split('/').next())
@@ -51,12 +51,12 @@ fn tag_number(tag: &lofty::tag::Tag, key: ItemKey) -> u32 {
         .unwrap_or_default()
 }
 
-/// Whether the samples exceed CD quality; orthogonal to [`is_lossless`].
+// @hiaaryan: Whether the samples exceed CD quality; orthogonal to [`is_lossless`].
 fn is_hi_res(bit_depth: Option<u8>, sample_rate: Option<u32>) -> bool {
     bit_depth.is_some_and(|depth| depth > 16) || sample_rate.is_some_and(|rate| rate > 44100)
 }
 
-/// Whether the codec is lossless. MP4 is ambiguous, so bit depth stands in: ALAC reports one, AAC does not.
+// @hiaaryan: Whether the codec is lossless; MP4 is ambiguous so bit depth stands in.
 fn is_lossless(file_type: FileType, bit_depth: Option<u8>) -> bool {
     match file_type {
         FileType::Flac | FileType::Wav | FileType::Aiff | FileType::Ape | FileType::WavPack => true,
@@ -72,15 +72,15 @@ pub struct TrackMetadata {
     pub cover: Option<String>,
 }
 
-/// Longest edge of a cached cover; the grid draws 224 CSS px, 448 on a 2x display.
+// @hiaaryan: Longest edge of a cached cover; the grid draws 224 CSS px, 448 on a 2x display.
 const COVER_MAX_EDGE: u32 = 512;
 
-/// JPEG quality for cached covers: indistinguishable at that size, a few MB in total.
+// @hiaaryan: JPEG quality for cached covers: indistinguishable at that size, a few MB in total.
 const COVER_QUALITY: u8 = 82;
 
-/// Writes an album's cover to `<app data>/albums`, downscaled. Always JPEG so the cache path is known before decoding.
+// @hiaaryan: Writes a downscaled cover to `<app data>/albums`; always JPEG so the path is known first.
 fn cache_cover(app: &AppHandle, album: &AlbumTags, picture: &Picture) -> Option<String> {
-    // Keyed on the album identity the database is unique on; size in the name self-invalidates.
+    // @hiaaryan: Keyed on the album identity the DB is unique on; size in the name self-invalidates.
     let mut hasher = DefaultHasher::new();
     album.name.hash(&mut hasher);
     album.artist.hash(&mut hasher);
@@ -101,7 +101,7 @@ fn cache_cover(app: &AppHandle, album: &AlbumTags, picture: &Picture) -> Option<
         .map_err(|e| eprintln!("Failed to decode cover for {}: {}", album.name, e))
         .ok()?;
 
-    // Fits inside the box and keeps the aspect ratio rather than squashing.
+    // @hiaaryan: Fits inside the box and keeps the aspect ratio rather than squashing.
     let resized = if decoded.width() > COVER_MAX_EDGE || decoded.height() > COVER_MAX_EDGE {
         decoded.resize(COVER_MAX_EDGE, COVER_MAX_EDGE, FilterType::Lanczos3)
     } else {
@@ -121,7 +121,7 @@ fn cache_cover(app: &AppHandle, album: &AlbumTags, picture: &Picture) -> Option<
         return None;
     }
 
-    // Threads race on this path, so write aside and rename: the swap is atomic.
+    // @hiaaryan: Threads race on this path, so write aside and rename: the swap is atomic.
     let staged = file.with_extension(format!("jpg.{:?}", thread::current().id()));
     if let Err(e) = fs::write(&staged, &encoded) {
         eprintln!("Failed to write cover {}: {}", staged.display(), e);
@@ -192,7 +192,7 @@ pub(crate) fn read_metadata(
         sample_rate: properties.sample_rate().unwrap_or_default(),
         bit_depth: properties.bit_depth().unwrap_or_default(),
         lossless,
-        // Only meaningful alongside `lossless`: lossy files report high rates too.
+        // @hiaaryan: Only meaningful alongside `lossless`: lossy files report high rates too.
         hi_res: lossless && is_hi_res(properties.bit_depth(), properties.sample_rate()),
     }];
 

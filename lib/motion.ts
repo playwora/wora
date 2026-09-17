@@ -1,22 +1,23 @@
-/** The scroll-into-view reveal, shared so the grid and album page can't drift apart. */
+// @hiaaryan: The scroll-into-view reveal, shared so the grid and album page can't drift apart.
 export const REVEAL = {
   initial: { opacity: 0, filter: "blur(14px)", y: 14 },
   whileInView: { opacity: 1, filter: "blur(0px)", y: 0 },
-  viewport: { once: true, amount: 0.15 },
+  // @hiaaryan: Re-runs each time a row re-enters, so scrolling back up animates too.
+  viewport: { once: false, amount: 0.15 },
 };
 
 export const REVEAL_DURATION = 0.75;
 
-/** `--ease-apple` from globals.css, in the tuple form motion wants. */
+// @hiaaryan: `--ease-apple` from globals.css, in the tuple form motion wants.
 export const REVEAL_EASE: [number, number, number, number] = [0.25, 1, 0.5, 1];
 
-/** The same reveal driven by mount, for short lists where scroll-triggering only risks re-firing. */
+// @hiaaryan: The same reveal on mount, for short lists where scroll-triggering risks re-firing.
 export const REVEAL_ON_MOUNT = {
   initial: REVEAL.initial,
   animate: REVEAL.whileInView,
 };
 
-/** Content swapping out for other content: blur, fade and a small lift. */
+// @hiaaryan: Content swapping out for other content: blur, fade and a small lift.
 export const BLUR_SWAP = {
   initial: { opacity: 0, y: 5, filter: "blur(12px)" },
   animate: { opacity: 1, y: 0, filter: "blur(0px)" },
@@ -24,8 +25,7 @@ export const BLUR_SWAP = {
   transition: { duration: 0.3 },
 };
 
-/** Springy resize for the player's pills, shared so they move as one system.
- * `bounce` is the overshoot: 0 settles flat, 0.4 visibly springs past and back. */
+// @hiaaryan: Springy resize for the player's pills. `bounce` is overshoot: 0 flat, 0.4 springs past.
 export const PILL_SPRING = {
   type: "spring",
   duration: 0.5,

@@ -13,6 +13,8 @@
     "macOSPrivateApi": true,
     "windows": [
       {
+        "label": "main",
+        "visible": false,
         "width": 1600,
         "height": 900,
         "resizable": true,
@@ -23,6 +25,17 @@
           "x": 20,
           "y": 25
         }
+      },
+      {
+        "label": "splashscreen",
+        "url": "/splash",
+        "width": 360,
+        "height": 220,
+        "center": true,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true
       }
     ],
     "security": {

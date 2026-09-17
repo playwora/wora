@@ -10,16 +10,21 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { format } from "date-fns";
 import { AnimatePresence, motion } from "motion/react";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import Threads from "@/components/ui/threads";
+import { setLibraryFolder } from "@/lib/db/queries";
+import { log } from "@/lib/logger";
 import { BLUR_SWAP } from "@/lib/motion";
+import { wholePercent } from "@/lib/progress";
 import { scan } from "@/lib/scan";
 import { cn } from "@/lib/utils";
 
 export default function Page() {
+  const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
   const [progress, setProgress] = useState(0);
 
@@ -55,13 +60,22 @@ export default function Page() {
                 multiple: false,
                 directory: true,
               });
-              if (folder) {
-                setIsLoading(true);
-                setProgress(0);
-                await scan(folder as string, setProgress);
+              if (!folder) return;
+
+              setIsLoading(true);
+              setProgress(0);
+
+              try {
+                await scan(folder as string, wholePercent(setProgress));
+                // @hiaaryan: Saved only after a scan succeeds, so a failed one is not remembered.
+                await setLibraryFolder(folder as string);
+                router.replace("/albums");
+              } catch (error) {
+                // @hiaaryan: Without this the button stays disabled and setup cannot be retried.
+                log(`Setup failed: ${error}`, "error");
+              } finally {
                 setIsLoading(false);
               }
-              setIsLoading(false);
             }}
           >
             <div className="flex items-center gap-2">

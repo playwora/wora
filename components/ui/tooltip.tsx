@@ -32,7 +32,7 @@ function TooltipTrigger({
   );
 }
 
-/** Base UI splits Radix's `Content`: placement goes to `Positioner`, styling to `Popup`. */
+// @hiaaryan: Base UI splits Radix's `Content`: placement goes to `Positioner`, styling to `Popup`.
 function TooltipContent({
   className,
   side,

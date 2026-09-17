@@ -4,7 +4,7 @@ import { drizzle } from "drizzle-orm/sqlite-proxy";
 import * as schema from "@/lib/db/schema";
 import { log } from "@/lib/logger";
 
-/** Cached: `Database.load` opens a new pool every call, and this runs per query. */
+// @hiaaryan: Cached: `Database.load` opens a new pool every call, and this runs per query.
 let connection: Promise<Database> | null = null;
 
 function getDb(): Promise<Database> {
@@ -12,9 +12,7 @@ function getDb(): Promise<Database> {
   return connection;
 }
 
-/**
- * The drizzle database instance.
- */
+// @hiaaryan: The drizzle database instance.
 export const db = drizzle<typeof schema>(
   async (sql, params, method) => {
     const sqlite = await getDb();
@@ -23,14 +21,15 @@ export const db = drizzle<typeof schema>(
     let results = [];
 
     if (isSelectQuery(sql) || hasReturning(sql)) {
+      // @hiaaryan: Rethrown, not swallowed: an empty array here reads as an empty library.
       rows = await sqlite.select(sql, params).catch((e) => {
         log(`SQL Error: ${e}`, "error");
-        return [];
+        throw e;
       });
     } else {
       rows = await sqlite.execute(sql, params).catch((e) => {
         log(`SQL Error: ${e}`, "error");
-        return [];
+        throw e;
       });
       return { rows: [] };
     }
@@ -46,21 +45,13 @@ export const db = drizzle<typeof schema>(
   { schema: schema },
 );
 
-/**
- * Checks if the given SQL query is a SELECT query.
- * @param sql The SQL query to check.
- * @returns True if the query is a SELECT query, false otherwise.
- */
+// @hiaaryan: True when the query is a SELECT.
 function isSelectQuery(sql: string): boolean {
   const selectRegex = /^\s*SELECT\b/i;
   return selectRegex.test(sql);
 }
 
-/**
- * Checks if the given SQL query has RETURNING clause.
- * @param sql The SQL query to check.
- * @returns True if the query has RETURNING clause, false otherwise.
- */
+// @hiaaryan: True when the query has a RETURNING clause.
 function hasReturning(sql: string): boolean {
   return /\bRETURNING\b/i.test(sql);
 }

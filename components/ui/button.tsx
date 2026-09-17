@@ -32,7 +32,7 @@ function Button({
   render,
   ...props
 }: useRender.ComponentProps<"button"> & VariantProps<typeof buttonVariants>) {
-  // Base UI's `asChild` equivalent: props merge into the element passed to `render`.
+  // @hiaaryan: Base UI's `asChild` equivalent: props merge into the element passed to `render`.
   return useRender({
     render,
     defaultTagName: "button",

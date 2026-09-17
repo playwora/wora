@@ -4,11 +4,7 @@ export interface LyricProps {
   bracket?: string;
   start: number;
   position?: "above" | "below";
-  /**
-   * A line that is nothing but a bracket — "[Verse]", "(Chorus)". It marks a
-   * section rather than being sung, so it renders in the line's own place at
-   * the bracket's smaller size.
-   */
+  // @hiaaryan: A line that is only a bracket — "[Verse]" — so it renders as a caption, not a lyric.
   section?: boolean;
 }
 

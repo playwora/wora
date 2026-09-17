@@ -14,7 +14,7 @@ const dm = table("__drizzle_migrations", {
 
 let pending: Promise<void> | null = null;
 
-/** Single-flight: two callers on startup both pass the has-run check and re-apply everything. */
+// @hiaaryan: Single-flight: two startup callers would both pass the check and re-apply.
 export function migrate(): Promise<void> {
   pending ??= run();
   return pending;

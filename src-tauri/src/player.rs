@@ -1,4 +1,4 @@
-//! The audio thread, the queue, and the OS media controls.
+// @hiaaryan: The audio thread, the queue, and the OS media controls.
 
 use crate::discord::{DiscordPresence, Presence};
 use rodio::{
@@ -24,7 +24,7 @@ use tauri::{AppHandle, Emitter};
 
 use crate::library::read_metadata;
 
-/// What is queued and where playback sits in it; the UI resolves paths itself.
+// @hiaaryan: What is queued and where playback sits in it; the UI resolves paths itself.
 #[derive(Debug, Serialize, Type, Clone)]
 pub(crate) struct QueueSnapshot {
     pub paths: Vec<String>,
@@ -36,7 +36,14 @@ struct TrackChangeEvent {
     path: String,
 }
 
-/// Fires on a source's first sample. Wraps the decoder rather than using `EmptyCallback`, whose placeholder 1ch/48kHz would make the mixer resample at every track boundary.
+// @hiaaryan: Lets the UI follow a pause that started at the OS controls, not the button.
+#[derive(Debug, Serialize, Clone)]
+struct PlaybackEvent {
+    playing: bool,
+    position: f64,
+}
+
+// @hiaaryan: Fires on the first sample. Wraps the decoder; `EmptyCallback` would resample every boundary.
 struct NotifyOnStart<S> {
     inner: S,
     on_start: Option<Box<dyn FnOnce() + Send>>,
@@ -96,7 +103,7 @@ impl<S: Source> Source for NotifyOnStart<S> {
     }
 }
 
-/// Maps a normalized level onto the linear factor `set_volume` wants, using rodio's own `amplify_normalized` curve.
+// @hiaaryan: Maps a normalized level onto the linear factor via rodio's `amplify_normalized` curve.
 fn normalized_volume(level: f64) -> Float {
     const GROWTH_RATE: Float = 6.907_755_4;
     const SCALE_FACTOR: Float = 1000.0;
@@ -109,10 +116,10 @@ fn normalized_volume(level: f64) -> Float {
     amplitude
 }
 
-/// Past this into a track, "previous" restarts it rather than stepping back.
+// @hiaaryan: Past this into a track, "previous" restarts it rather than stepping back.
 const RESTART_WINDOW: Duration = Duration::from_secs(3);
 
-/// Appends `path` tagged with its queue position; rodio's queue exposes no cursor.
+// @hiaaryan: Appends `path` tagged with its queue position; rodio's queue exposes no cursor.
 fn enqueue(
     player: &Player,
     media_tx: &Sender<MediaUpdate>,
@@ -120,7 +127,7 @@ fn enqueue(
     index: usize,
     path: &str,
 ) {
-    // `try_from` sets byte length, marks the stream seekable, and keeps gapless trimming.
+    // @hiaaryan: `try_from` sets byte length, marks it seekable, and keeps gapless trimming.
     let decoder = match File::open(path)
         .map_err(|e| e.to_string())
         .and_then(|file| Decoder::try_from(file).map_err(|e| e.to_string()))
@@ -141,20 +148,20 @@ fn enqueue(
     }));
 }
 
-/// What the presentation thread needs to keep the UI and the OS media controls in step.
+// @hiaaryan: What the presentation thread needs to keep the UI and the OS media controls in step.
 enum MediaUpdate {
     Track(String),
     Playback { playing: bool, position: Duration },
 }
 
-/// A percent-encoded `file://` URL; the app data directory contains a space.
+// @hiaaryan: A percent-encoded `file://` URL; the app data directory contains a space.
 fn file_url(path: &str) -> Option<String> {
     url::Url::from_file_path(path)
         .ok()
         .map(|url| url.to_string())
 }
 
-/// Windows needs a window handle to hang the transport controls off.
+// @hiaaryan: Windows needs a window handle to hang the transport controls off.
 fn media_window_handle(app: &AppHandle) -> Option<*mut std::ffi::c_void> {
     #[cfg(target_os = "windows")]
     {
@@ -193,10 +200,10 @@ impl PlayerHandle {
         let (media_tx, media_rx) = channel::<MediaUpdate>();
         let is_playing = Arc::new(AtomicBool::new(false));
 
-        // Emitting crosses the IPC boundary, which must not happen on the audio thread.
+        // @hiaaryan: Emitting crosses the IPC boundary, which must not happen on the audio thread.
         let commands = tx.clone();
         let controls_playing = is_playing.clone();
-        // `None` unless an application id is configured; every send then no-ops.
+        // @hiaaryan: `None` unless an application id is configured; every send then no-ops.
         let discord = DiscordPresence::new();
 
         thread::spawn(move || {
@@ -209,7 +216,7 @@ impl PlayerHandle {
             .ok();
 
             if let Some(controls) = controls.as_mut() {
-                // OS intents go down the same command channel as the transport buttons.
+                // @hiaaryan: OS intents go down the same command channel as the transport buttons.
                 let result = controls.attach(move |event| {
                     let command = match event {
                         MediaControlEvent::Play => Some(PlayerCommand::Play),
@@ -226,7 +233,7 @@ impl PlayerHandle {
                         MediaControlEvent::Next => Some(PlayerCommand::Next),
                         MediaControlEvent::Previous => Some(PlayerCommand::Previous),
                         MediaControlEvent::SetPosition(MediaPosition(position)) => {
-                            // The reply is dropped; the OS has nowhere to show an error.
+                            // @hiaaryan: The reply is dropped; the OS has nowhere to show an error.
                             let (reply, _) = channel();
                             Some(PlayerCommand::Seek(position.as_secs_f64(), reply))
                         }
@@ -252,7 +259,7 @@ impl PlayerHandle {
                             eprintln!("Failed to emit track-change: {}", e);
                         }
 
-                        // A second tag read, off the audio thread and warm by now.
+                        // @hiaaryan: A second tag read, off the audio thread and warm by now.
                         let Ok(metadata) = read_metadata(&app, path, true) else {
                             continue;
                         };
@@ -292,6 +299,16 @@ impl PlayerHandle {
                         }
                     }
                     MediaUpdate::Playback { playing, position } => {
+                        if let Err(e) = app.emit(
+                            "playback-change",
+                            PlaybackEvent {
+                                playing,
+                                position: position.as_secs_f64(),
+                            },
+                        ) {
+                            eprintln!("Failed to emit playback-change: {}", e);
+                        }
+
                         if let Some(discord) = discord.as_ref() {
                             discord.send(Presence::Playback { playing, position });
                         }
@@ -328,7 +345,7 @@ impl PlayerHandle {
 
             let player = Player::connect_new(device_sink.mixer());
 
-            // rodio consumes played sources, so stepping back means rebuilding from paths.
+            // @hiaaryan: rodio consumes played sources, so stepping back rebuilds from paths.
             let mut queue: Vec<String> = Vec::new();
             let playing = Arc::new(AtomicUsize::new(0));
 
@@ -374,17 +391,14 @@ impl PlayerHandle {
                             queue.push(p);
                         }
                     }
-                    // Selecting a track drops whatever was queued, as Spotify and Music do.
+                    // @hiaaryan: Selecting a track drops whatever was queued, as Spotify and Music do.
                     PlayerCommand::Replace(paths) => {
-                        // `stop` not `clear`: appending drains a stopped queue, but races a clear.
+                        // @hiaaryan: `stop` not `clear`: appending drains a stopped queue but races a clear.
                         player.stop();
                         queue.clear();
                         playing.store(0, Ordering::Relaxed);
 
-                        // Start on the first track and build the rest behind it.
-                        // Every `enqueue` probes a file and parses its headers, so
-                        // queueing a whole album before `play` delayed the first
-                        // note by the cost of every track in it.
+                        // @hiaaryan: Play the first track now; queueing the album first delayed it by every probe.
                         let mut rest = paths.into_iter();
                         let Some(first) = rest.next() else { continue };
 
@@ -398,13 +412,13 @@ impl PlayerHandle {
                             position: Duration::ZERO,
                         });
 
-                        // Well before the first track ends, so the boundary stays gapless.
+                        // @hiaaryan: Well before the first track ends, so the boundary stays gapless.
                         for path in rest {
                             enqueue(&player, &media_tx, &playing, queue.len(), &path);
                             queue.push(path);
                         }
                     }
-                    // Leaves the rest of the queue intact, so the next boundary stays gapless.
+                    // @hiaaryan: Leaves the rest of the queue intact, so the next boundary stays gapless.
                     PlayerCommand::Next => player.skip_one(),
                     PlayerCommand::Previous => {
                         let index = playing.load(Ordering::Relaxed);
@@ -415,7 +429,7 @@ impl PlayerHandle {
                                 eprintln!("Restart failed: {}", e);
                             }
                         } else {
-                            // `stop` not `clear`: `append` drains a stopped queue, but races a pending clear.
+                            // @hiaaryan: `stop` not `clear`: `append` drains a stopped queue but races a pending clear.
                             player.stop();
                             for (offset, path) in queue.iter().enumerate().skip(index - 1) {
                                 enqueue(&player, &media_tx, &playing, offset, path);
@@ -427,7 +441,7 @@ impl PlayerHandle {
             }
         });
 
-        // Surface a device failure on the triggering command, not as a dead handle.
+        // @hiaaryan: Surface a device failure on the triggering command, not as a dead handle.
         ready_rx
             .recv()
             .map_err(|_| "Audio thread stopped before it was ready".to_string())??;
@@ -435,14 +449,14 @@ impl PlayerHandle {
         Ok(Self { tx })
     }
 
-    /// Fire and forget; the only failure is the audio thread being gone.
+    // @hiaaryan: Fire and forget; the only failure is the audio thread being gone.
     fn send(&self, command: PlayerCommand) -> Result<(), String> {
         self.tx
             .send(command)
             .map_err(|_| "Audio thread stopped".to_string())
     }
 
-    /// Sends a command carrying a reply channel and waits on the answer.
+    // @hiaaryan: Sends a command carrying a reply channel and waits on the answer.
     fn request<T>(&self, command: impl FnOnce(Sender<T>) -> PlayerCommand) -> Result<T, String> {
         let (reply_tx, reply_rx) = channel();
         self.send(command(reply_tx))?;

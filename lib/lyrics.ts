@@ -2,14 +2,14 @@ import axios from "axios";
 
 import type { MusicTags } from "@/bindings";
 
-/** A search hit from lrclib, narrowed to the fields this module reads. */
+// @hiaaryan: A search hit from lrclib, narrowed to the fields this module reads.
 interface LrcLibSong {
   duration: number;
   syncedLyrics: string | null;
   plainLyrics: string | null;
 }
 
-/** What a successful lookup yields; import this rather than restating the shape. */
+// @hiaaryan: What a successful lookup yields; import this rather than restating the shape.
 export interface Lyrics {
   type: "synced" | "plain";
   lyrics: string;
@@ -25,6 +25,8 @@ export const fetchLyrics = async (
       params: {
         q: `${metadata.title} ${metadata.artist}`,
       },
+      // @hiaaryan: Without this the request can hang forever, and so can the card's spinner.
+      timeout: 8000,
     },
   );
 

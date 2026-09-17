@@ -19,3 +19,17 @@ export const convertTime = (seconds: number | null | undefined) => {
   }
   return `${minutes}:${secs}`;
 };
+
+// @hiaaryan: The layout owns the scroll container, so a windowed list finds it by looking up.
+export function scrollParent(node: HTMLElement | null) {
+  for (
+    let element = node?.parentElement;
+    element;
+    element = element.parentElement
+  ) {
+    const overflow = getComputedStyle(element).overflowY;
+    if (overflow === "auto" || overflow === "scroll") return element;
+  }
+
+  return null;
+}

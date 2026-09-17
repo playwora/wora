@@ -5,14 +5,12 @@ import { commands } from "@/bindings";
 import { db } from "./db/proxy";
 import { albums, songs } from "./db/schema";
 
-const AUDIO_EXTENSIONS = ["mp3", "wav", "ogg", "flac", "aac", "m4a"] as const;
-type AudioExtension = (typeof AUDIO_EXTENSIONS)[number];
+// @hiaaryan: A set, not an array: this is asked once per file in the library.
+const AUDIO_EXTENSIONS = new Set(["mp3", "wav", "ogg", "flac", "aac", "m4a"]);
 
 const hasAudioExtension = (name: string): boolean => {
-  const ext = name.split(".").pop()?.toLowerCase() as
-    | AudioExtension
-    | undefined;
-  return !!ext && AUDIO_EXTENSIONS.includes(ext);
+  const dot = name.lastIndexOf(".");
+  return dot > 0 && AUDIO_EXTENSIONS.has(name.slice(dot + 1).toLowerCase());
 };
 
 export async function scan(
@@ -55,7 +53,7 @@ export async function scan(
     await db.delete(albums);
     onProgress?.(80);
 
-    // Resolved in memory; per-track upserts meant thousands of round trips for a few hundred rows.
+    // @hiaaryan: Resolved in memory; per-track upserts meant thousands of round trips.
     const albumKey = (name: string, artist: string) => `${name}\u0000${artist}`;
     const uniqueAlbums = new Map<
       string,
@@ -127,7 +125,7 @@ export async function scan(
   }
 }
 
-/** Keeps each statement well under SQLite's bound-parameter limit. */
+// @hiaaryan: Keeps each statement well under SQLite's bound-parameter limit.
 const CHUNK_SIZE = 100;
 
 function chunk<T>(items: T[], size: number): T[][] {

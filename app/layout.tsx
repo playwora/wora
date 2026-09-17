@@ -1,12 +1,9 @@
 "use client";
 
 import { JetBrains_Mono, Maven_Pro } from "next/font/google";
-import { useEffect } from "react";
+import { usePathname } from "next/navigation";
 
 import TitleBar from "@/components/layout/title-bar";
-import { migrate } from "@/lib/db/migrate";
-import { db } from "@/lib/db/proxy";
-import { log } from "@/lib/logger";
 
 import "./globals.css";
 
@@ -25,23 +22,15 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  useEffect(() => {
-    db.run("SELECT 1")
-      .then(async () => {
-        log("Database connection successful", "info");
-        await migrate();
-      })
-      .catch((error) => {
-        log(`Database connection failed: ${error}`, "error");
-      });
-  }, []);
+  // @hiaaryan: The splashscreen is its own undecorated window, so it gets no title bar.
+  const splash = usePathname() === "/splash";
 
   return (
     <html lang="en" className="dark relative">
       <body
-        className={`${mavenPro.variable} ${jetBrainsMono.variable} overflow-hidden rounded-2xl bg-transparent antialiased select-none`}
+        className={`${mavenPro.variable} ${jetBrainsMono.variable} ${splash ? "bg-transparent" : "bg-background"} overflow-hidden antialiased select-none`}
       >
-        <TitleBar />
+        {splash ? null : <TitleBar />}
         {children}
       </body>
     </html>

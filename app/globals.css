@@ -79,10 +79,9 @@
   }
 }
 
+/* @hiaaryan: Colours live in the base layer below, or no utility could ever override them. */
 body {
   font-family: var(--font-maven-pro);
-  background-color: var(--background);
-  color: var(--foreground);
 }
 
 :root {
@@ -101,8 +100,10 @@ body {
   * {
     @apply border-foreground outline-foreground/50;
   }
+  /* @hiaaryan: No background here: the layout picks it, since an opaque body propagates to
+     the canvas and would square off the undecorated splashscreen's corners. */
   body {
-    @apply bg-background text-foreground;
+    @apply text-foreground;
   }
 }
 

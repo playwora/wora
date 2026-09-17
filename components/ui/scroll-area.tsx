@@ -11,11 +11,11 @@ type ScrollAreaProps = React.ComponentPropsWithoutRef<
   typeof ScrollAreaBase.Root
 > & {
   blur?: boolean;
-  /** The element that actually scrolls; `ref` reaches the root instead. */
+  // @hiaaryan: The element that actually scrolls; `ref` reaches the root instead.
   viewportRef?: React.Ref<HTMLDivElement>;
-  /** Defaults suit the page shell; panels override the padding. */
+  // @hiaaryan: Defaults suit the page shell; panels override the padding.
   viewportClassName?: string;
-  /** Panels scroll without one — the card's own edge fade is the affordance. */
+  // @hiaaryan: Panels scroll without one — the card's own edge fade is the affordance.
   scrollbar?: boolean;
 };
 

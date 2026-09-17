@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Home02Icon,
+  Home01Icon,
   MusicNoteSquare01Icon,
   Playlist02Icon,
   SearchVisualIcon,
@@ -21,9 +21,14 @@ import { cn } from "@/lib/utils";
 
 const pages = [
   {
-    icon: Home02Icon,
+    icon: Home01Icon,
     label: "Home",
-    href: "/",
+    href: "/home",
+  },
+  {
+    icon: MusicNoteSquare01Icon,
+    label: "Albums",
+    href: "/albums",
   },
   {
     icon: SearchVisualIcon,
@@ -39,16 +44,6 @@ const pages = [
     icon: Vynil03Icon,
     label: "Songs",
     href: "/songs",
-  },
-  {
-    icon: Vynil03Icon,
-    label: "Setup",
-    href: "/setup",
-  },
-  {
-    icon: MusicNoteSquare01Icon,
-    label: "Albums",
-    href: "/albums",
   },
 ];
 
