@@ -56,3 +56,10 @@ opt-level = 3
 
 [profile.dev.package.png]
 opt-level = 3
+
+# @hiaaryan: Host-only (proc macros and build scripts), and nothing to do with speed. Release
+# strips these dylibs down to ~24k symbols, which lands sqlx-macros' LINKEDIT string pool on a
+# 4-byte offset; macOS 27's dyld requires 8 and refuses to load it, so `sqlx` cannot compile.
+# Keeping debug symbols shifts the table back into alignment. Drop this once the toolchain pads.
+[profile.release.build-override]
+debug = true

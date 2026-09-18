@@ -26,7 +26,7 @@ async function reachable(folder: string) {
 // @hiaaryan: Module scope, so React's dev double-invoke cannot start two rescans.
 let booted = false;
 
-// @hiaaryan: Boots the app behind the splashscreen, then routes and reveals the window.
+// @hiaaryan: Boots the app behind the splash, then routes and reveals the window.
 export default function Home() {
   const router = useRouter();
 

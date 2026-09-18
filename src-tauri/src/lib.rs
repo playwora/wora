@@ -122,11 +122,11 @@ async fn queue(player_state: State<'_, PlayerState>) -> Result<QueueSnapshot, St
     with_player(&player_state, None, PlayerHandle::queue)
 }
 
-// @hiaaryan: Boot is done: drop the splashscreen and reveal the window behind it.
+// @hiaaryan: Boot is done: drop the splash window and reveal the one behind it.
 #[command]
 #[specta]
 async fn setup(app: AppHandle) -> Result<(), String> {
-    if let Some(splash) = app.get_webview_window("splashscreen") {
+    if let Some(splash) = app.get_webview_window("splash") {
         splash.close().map_err(|e| e.to_string())?;
     }
 

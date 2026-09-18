@@ -101,7 +101,7 @@ body {
     @apply border-foreground outline-foreground/50;
   }
   /* @hiaaryan: No background here: the layout picks it, since an opaque body propagates to
-     the canvas and would square off the undecorated splashscreen's corners. */
+     the canvas and would square off the undecorated splash window's corners. */
   body {
     @apply text-foreground;
   }

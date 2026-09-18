@@ -27,7 +27,7 @@
         }
       },
       {
-        "label": "splashscreen",
+        "label": "splash",
         "url": "/splash",
         "width": 360,
         "height": 220,

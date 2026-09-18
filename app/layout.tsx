@@ -22,7 +22,7 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // @hiaaryan: The splashscreen is its own undecorated window, so it gets no title bar.
+  // @hiaaryan: The splash is its own undecorated window, so it gets no title bar.
   const splash = usePathname() === "/splash";
 
   return (
