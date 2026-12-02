@@ -93,7 +93,7 @@ The **Import** page moves finished downloads into your library as `Artist/Album 
 - Artist, album, year and track numbers come from the file tags. When tags are missing they're guessed from folder and file names and flagged for you to check. Soulseek's `complete/<username>/` folders are never mistaken for artist names.
 - Existing artist and album folders are reused even if the capitalisation differs, so `Protest the Hero` files go into an existing `Protest The Hero` folder.
 - Albums with missing track numbers (often still downloading) and guessed names aren't selected by default. Files in `downloading/` are skipped.
-- Nothing is overwritten. Emptied download folders are cleaned up, and **Undo Last Import** moves everything back.
+- Nothing is overwritten. Emptied download folders are cleaned up, and the **Undo** button moves the most recent import back. The page also lists your last 10 imported albums, showing where each one came from and where it went.
 
 ### 🎧 Last.fm
 

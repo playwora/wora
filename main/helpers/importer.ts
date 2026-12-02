@@ -94,6 +94,38 @@ export const normalizeName = (s: string) =>
     .replace(/&/g, "and")
     .replace(/[^a-z0-9]+/g, "");
 
+/**
+ * Every comparison key an artist could be filed under, so these all match:
+ *   "The Buried" / "Buried, The" / "Buried"
+ *   "Bon Iver"   / "Iver, Bon"
+ * Two names refer to the same artist if their key sets overlap.
+ */
+export const artistKeys = (name: string): Set<string> => {
+  const keys = new Set<string>();
+  const add = (s: string) => {
+    const k = normalizeName(s);
+    if (k) keys.add(k);
+  };
+  const base = name.trim();
+  add(base);
+
+  // Trailing article: "Buried, The" -> "The Buried"
+  const article = base.match(/^(.+?),\s*(the|a|an)$/i);
+  if (article) add(`${article[2]} ${article[1]}`);
+
+  // Sort-name form: "Iver, Bon" -> "Bon Iver" (exactly one comma)
+  const parts = base.split(",").map((p) => p.trim()).filter(Boolean);
+  if (!article && parts.length === 2) add(`${parts[1]} ${parts[0]}`);
+
+  return keys;
+};
+
+export const sameArtist = (a: string, b: string) => {
+  const ka = artistKeys(a);
+  for (const k of artistKeys(b)) if (ka.has(k)) return true;
+  return false;
+};
+
 /** Make a string safe as a single path segment on macOS, Windows and Linux. */
 export const sanitizeSegment = (s: string) => {
   let out = s
@@ -445,16 +477,19 @@ export const scanDownloads = async (sourceRoot: string | null): Promise<ScanResu
 /* Working out destinations                                                  */
 /* ------------------------------------------------------------------------ */
 
-const findExistingDir = async (parent: string, wanted: string, ignore?: string) => {
+const findExistingDir = async (
+  parent: string,
+  matches: (dirName: string) => boolean,
+  ignore?: string,
+) => {
   try {
     const entries = await fs.promises.readdir(parent, { withFileTypes: true });
-    const key = normalizeName(wanted);
     const hit = entries.find(
       (e) =>
-        e.isDirectory() &&
+        (e.isDirectory() || e.isSymbolicLink()) &&
         !e.name.startsWith(".") &&
         e.name.toLowerCase() !== ignore &&
-        normalizeName(e.name) === key,
+        matches(e.name),
     );
     return hit?.name ?? null;
   } catch {
@@ -462,17 +497,25 @@ const findExistingDir = async (parent: string, wanted: string, ignore?: string) 
   }
 };
 
+/** Name of an existing artist folder in the library that matches `artist`, if any. */
+export const findArtistDir = (musicFolder: string, artist: string) =>
+  findExistingDir(musicFolder, (dir) => sameArtist(dir, artist), DEFAULT_SOURCE_NAME);
+
 export const previewTarget = async (
   musicFolder: string,
   a: Pick<ImportAlbum, "artist" | "album" | "year" | "tracks">,
 ): Promise<TargetPreview> => {
-  // Reuse an existing artist/album folder that differs only in case or
-  // punctuation (e.g. "Protest The Hero" vs a "Protest the Hero" tag).
-  const existingArtist = await findExistingDir(musicFolder, a.artist, DEFAULT_SOURCE_NAME);
+  // Always file into an existing artist folder when there is one, even if it
+  // is spelled differently: "Protest The Hero" for a "Protest the Hero" tag,
+  // "Iver, Bon" for "Bon Iver", "Buried, The" for "The Buried".
+  const existingArtist = await findArtistDir(musicFolder, a.artist);
   const artistDir = existingArtist ?? sanitizeSegment(a.artist);
   const artistPath = path.join(musicFolder, artistDir);
 
-  const existingAlbum = existingArtist ? await findExistingDir(artistPath, a.album) : null;
+  const albumKey = normalizeName(a.album);
+  const existingAlbum = existingArtist
+    ? await findExistingDir(artistPath, (dir) => normalizeName(dir) === albumKey)
+    : null;
   const albumDir = existingAlbum ?? sanitizeSegment(a.year ? `${a.album} (${a.year})` : a.album);
   const albumPath = path.join(artistPath, albumDir);
 
@@ -509,14 +552,30 @@ export const previewTarget = async (
 /* ------------------------------------------------------------------------ */
 
 type Move = { from: string; to: string };
+
+type HistoryAlbum = {
+  artist: string;
+  album: string;
+  year?: number | null;
+  folder?: string; // absolute album folder in the library
+  sources?: string[]; // absolute download folders the files came from
+  files?: number; // audio files moved
+  skipped?: number;
+  artistFolderExisted?: boolean;
+  albumFolderExisted?: boolean;
+};
+
 type HistoryEntry = {
   id: string;
   at: string;
-  albums: { artist: string; album: string }[];
+  albums: HistoryAlbum[];
   moves: Move[];
   createdDirs: string[];
   removedDirs: string[];
+  undoneAt?: string;
 };
+
+const HISTORY_LIMIT = 200;
 
 const readHistory = (): HistoryEntry[] => {
   try {
@@ -527,7 +586,7 @@ const readHistory = (): HistoryEntry[] => {
 };
 
 const writeHistory = (h: HistoryEntry[]) => {
-  fs.writeFileSync(HISTORY_FILE(), JSON.stringify(h.slice(-50), null, 1));
+  fs.writeFileSync(HISTORY_FILE(), JSON.stringify(h.slice(-HISTORY_LIMIT), null, 1));
 };
 
 const isInside = (child: string, parent: string) => {
@@ -624,6 +683,10 @@ export const applyImport = async (
 
     await mkdirTracked(albumPath, entry.createdDirs);
 
+    const movesBefore = entry.moves.length;
+    const skippedBefore = skipped.length;
+    const sources = new Set<string>();
+
     for (const f of plan.files) {
       // Only ever move files that are inside the downloads folder.
       if (!isInside(f.source, sourceRoot) || !fs.existsSync(f.source)) {
@@ -638,6 +701,7 @@ export const applyImport = async (
         await moveFile(f.source, f.target);
         entry.moves.push({ from: f.source, to: f.target });
         touchedSourceDirs.add(path.dirname(f.source));
+        sources.add(path.dirname(f.source));
       } catch (err: any) {
         skipped.push({ source: f.source, reason: err?.message || "Move failed" });
       }
@@ -661,7 +725,20 @@ export const applyImport = async (
       }
     }
 
-    entry.albums.push({ artist, album });
+    const filesMoved = entry.moves
+      .slice(movesBefore)
+      .filter((m) => AUDIO_EXTENSIONS.has(path.extname(m.to).toLowerCase())).length;
+    entry.albums.push({
+      artist,
+      album,
+      year: a.year ?? null,
+      folder: albumPath,
+      sources: [...sources],
+      files: filesMoved,
+      skipped: skipped.length - skippedBefore,
+      artistFolderExisted: plan.artistExists,
+      albumFolderExisted: plan.albumExists,
+    });
     done.push({ artist, album, folder: path.relative(musicFolder, albumPath) });
   }
 
@@ -683,17 +760,67 @@ export const applyImport = async (
   };
 };
 
+const lastActiveIndex = (h: HistoryEntry[]) => {
+  for (let i = h.length - 1; i >= 0; i--) if (!h[i].undoneAt) return i;
+  return -1;
+};
+
 export const lastImport = () => {
   const h = readHistory();
-  const last = h[h.length - 1];
-  return last ? { id: last.id, at: last.at, albums: last.albums, files: last.moves.length } : null;
+  const i = lastActiveIndex(h);
+  if (i < 0) return null;
+  const last = h[i];
+  return { id: last.id, at: last.at, albums: last.albums.map(({ artist, album }) => ({ artist, album })), files: last.moves.length };
+};
+
+export type HistoryItem = HistoryAlbum & {
+  importId: string;
+  at: string;
+  undone: boolean;
+  folderExists: boolean;
+};
+
+/** Albums from recent imports, newest first. */
+export const importHistory = (limit = 10): HistoryItem[] => {
+  const items: HistoryItem[] = [];
+  for (const entry of [...readHistory()].reverse()) {
+    // Entries written before per-album details existed: recover each album's
+    // folder from the order its files were moved in.
+    const legacyFolders = [...new Set(
+      entry.moves
+        .filter((m) => AUDIO_EXTENSIONS.has(path.extname(m.to).toLowerCase()))
+        .map((m) => path.dirname(m.to)),
+    )];
+    entry.albums.forEach((a, i) => {
+      const folder = a.folder ?? legacyFolders[i];
+      const legacySources = folder
+        ? [...new Set(entry.moves.filter((m) => path.dirname(m.to) === folder).map((m) => path.dirname(m.from)))]
+        : [];
+      items.push({
+        ...a,
+        folder,
+        sources: a.sources ?? legacySources,
+        files:
+          a.files ??
+          entry.moves.filter(
+            (m) => path.dirname(m.to) === folder && AUDIO_EXTENSIONS.has(path.extname(m.to).toLowerCase()),
+          ).length,
+        importId: entry.id,
+        at: entry.at,
+        undone: !!entry.undoneAt,
+        folderExists: !!folder && fs.existsSync(folder),
+      });
+    });
+  }
+  return items.slice(0, limit);
 };
 
 /** Move the files of the most recent import back to where they came from. */
 export const undoLastImport = async () => {
   const history = readHistory();
-  const entry = history.pop();
-  if (!entry) return { restored: 0, failed: [] as string[] };
+  const index = lastActiveIndex(history);
+  if (index < 0) return { restored: 0, failed: [] as string[] };
+  const entry = history[index];
 
   const failed: string[] = [];
   let restored = 0;
@@ -720,8 +847,10 @@ export const undoLastImport = async () => {
   }
 
   if (failed.length) {
-    // Keep the entry (minus what was restored) so the user can retry.
-    history.push({ ...entry, moves: entry.moves.filter((m) => fs.existsSync(m.to)) });
+    // Keep what couldn't be restored so the user can retry.
+    history[index] = { ...entry, moves: entry.moves.filter((m) => fs.existsSync(m.to)) };
+  } else {
+    history[index] = { ...entry, undoneAt: new Date().toISOString() };
   }
   writeHistory(history);
   return { restored, failed };

@@ -26,6 +26,7 @@ import {
   getAlbumsWithDuration,
   getAllArtists,
   getAllSongs,
+  getAlbumsByFolders,
   getArtistWithAlbums,
   getLastFmSettings,
   getLibraryStats,
@@ -52,6 +53,7 @@ import { initializeDiscordRpc, setDiscordEnabled } from "./helpers/discord-rpc";
 import {
   applyImport,
   findSourceRoot,
+  importHistory,
   lastImport,
   previewTarget,
   scanDownloads,
@@ -584,6 +586,35 @@ ipcMain.handle("importer:scan", async () => {
     }
   });
   return { ...result, musicFolder, albums, lastImport: lastImport() };
+});
+
+ipcMain.handle("importer:history", async (_, limit?: number) => {
+  const { musicFolder, sourceRoot } = await importContext();
+  const items = importHistory(Math.min(Math.max(limit || 10, 1), 100));
+  const albums = getAlbumsByFolders(items.map((i) => i.folder));
+  const byFolder = new Map(albums.map((a) => [a.dir.replace(/\/$/, ""), a]));
+  return items.map((i) => {
+    const lib = i.folder ? byFolder.get(i.folder) : undefined;
+    return {
+      ...i,
+      albumId: lib?.id ?? null,
+      cover: lib?.cover ?? null,
+      folderRel: i.folder && musicFolder ? path.relative(musicFolder, i.folder) : i.folder,
+      sourcesRel: (i.sources || []).map((s) => (sourceRoot ? path.relative(sourceRoot, s) : s)),
+    };
+  });
+});
+
+// Reveal an imported album folder in Finder / Explorer (library paths only).
+ipcMain.handle("importer:reveal", async (_, folder: string) => {
+  const { musicFolder } = await importContext();
+  if (!musicFolder || !folder) return false;
+  const resolved = path.resolve(folder);
+  if (!resolved.startsWith(path.resolve(musicFolder) + path.sep) || !fs.existsSync(resolved)) {
+    return false;
+  }
+  shell.showItemInFolder(resolved);
+  return true;
 });
 
 ipcMain.handle("importer:preview", async (_, album) => {

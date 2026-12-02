@@ -559,6 +559,21 @@ export const getSongsByIds = async (ids: number[]) => {
   return rows;
 };
 
+/** Library albums whose tracks live in any of the given folders. */
+export const getAlbumsByFolders = (folders: string[]) => {
+  const unique = [...new Set(folders.filter(Boolean))];
+  if (!unique.length) return [] as { id: number; cover: string | null; dir: string }[];
+  const placeholders = unique.map(() => "?").join(",");
+  return sqlite
+    .prepare(
+      `SELECT a.id AS id, a.cover AS cover, rtrim(s.filePath, replace(s.filePath, '/', '')) AS dir
+       FROM songs s JOIN albums a ON a.id = s.albumId
+       WHERE rtrim(rtrim(s.filePath, replace(s.filePath, '/', '')), '/') IN (${placeholders})
+       GROUP BY a.id, dir`,
+    )
+    .all(...unique) as { id: number; cover: string | null; dir: string }[];
+};
+
 export const getSongByPath = async (filePath: string) => {
   return await db.query.songs.findFirst({
     where: eq(songs.filePath, filePath),

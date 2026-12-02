@@ -7,10 +7,13 @@ import {
   IconChevronDown,
   IconChevronRight,
   IconFolder,
+  IconHistory,
   IconRefresh,
   IconX,
 } from "@tabler/icons-react";
+import Link from "next/link";
 import { toast } from "sonner";
+import { coverUrl } from "@/lib/media";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -68,6 +71,34 @@ type ScanResponse = {
   lastImport: { id: string; at: string; albums: { artist: string; album: string }[]; files: number } | null;
 };
 
+type HistoryItem = {
+  importId: string;
+  at: string;
+  undone: boolean;
+  artist: string;
+  album: string;
+  year?: number | null;
+  folder?: string;
+  folderRel?: string;
+  sourcesRel: string[];
+  files?: number;
+  skipped?: number;
+  artistFolderExisted?: boolean;
+  albumFolderExisted?: boolean;
+  folderExists: boolean;
+  albumId: number | null;
+  cover: string | null;
+};
+
+const timeAgo = (iso: string) => {
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  const d = new Date(iso);
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+};
+
 type Row = ImportAlbum & { include: boolean; expanded: boolean; previewing: boolean };
 
 const notify = (success: boolean, message: string) =>
@@ -98,6 +129,7 @@ export default function ImportPage() {
   const [rows, setRows] = useState<Row[]>([]);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [history, setHistory] = useState<HistoryItem[]>([]);
   const previewTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const rowsRef = useRef<Row[]>([]);
   rowsRef.current = rows;
@@ -105,8 +137,12 @@ export default function ImportPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res: ScanResponse = await window.ipc.invoke("importer:scan");
+      const [res, hist]: [ScanResponse, HistoryItem[]] = await Promise.all([
+        window.ipc.invoke("importer:scan"),
+        window.ipc.invoke("importer:history", 10),
+      ]);
       setScan(res);
+      setHistory(hist);
       setRows(
         res.albums.map((a) => ({
           ...a,
@@ -122,6 +158,16 @@ export default function ImportPage() {
       setLoading(false);
     }
   }, []);
+
+  // After an import the library rescans in the background; refresh the
+  // history once it finishes so imported albums get their cover and link.
+  useEffect(
+    () =>
+      window.ipc.on("library-updated", () => {
+        window.ipc.invoke("importer:history", 10).then(setHistory).catch(() => undefined);
+      }),
+    [],
+  );
 
   useEffect(() => {
     load();
@@ -220,12 +266,14 @@ export default function ImportPage() {
           {scan?.lastImport && (
             <Button
               variant="outline"
-              className="text-xs"
+              className="max-w-72 text-xs"
               onClick={undo}
-              title={`Undo import of ${scan.lastImport.albums.map((a) => a.album).join(", ")}`}
+              title={`Move these back to the downloads folder: ${scan.lastImport.albums.map((a) => a.album).join(", ")}`}
             >
-              <IconArrowBackUp stroke={2} size={14} />
-              Undo Last Import
+              <IconArrowBackUp stroke={2} size={14} className="shrink-0" />
+              <span className="truncate">
+                Undo: {scan.lastImport.albums.map((a) => a.album).join(", ")}
+              </span>
             </Button>
           )}
           <Button variant="outline" className="text-xs" onClick={load} disabled={loading}>
@@ -394,6 +442,70 @@ export default function ImportPage() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {history.length > 0 && (
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center gap-2 text-sm font-medium">
+            <IconHistory stroke={2} size={16} /> Recently imported
+          </div>
+          <div className="flex flex-col gap-2 opacity-60">
+            {history.map((h, i) => (
+              <div
+                key={`${h.importId}-${i}`}
+                className="wora-border flex items-center gap-4 rounded-xl p-3 text-xs"
+              >
+                <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-md bg-black/5 grayscale dark:bg-white/10">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={coverUrl(h.cover)} alt="" className="h-full w-full object-cover" />
+                </div>
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <p className="truncate text-sm">
+                    {h.artist} <span className="opacity-50">—</span> {h.album}
+                    {h.year ? <span className="opacity-50"> ({h.year})</span> : null}
+                  </p>
+                  <p className="truncate opacity-70">
+                    → {h.folderRel || "unknown folder"}
+                    {h.artistFolderExisted && <span className="opacity-70"> · added to existing artist folder</span>}
+                    {h.albumFolderExisted && <span className="opacity-70"> · merged into existing album folder</span>}
+                  </p>
+                  {h.sourcesRel.length > 0 && (
+                    <p className="truncate opacity-50">from {h.sourcesRel.join(", ")}</p>
+                  )}
+                </div>
+                <div className="flex shrink-0 flex-col items-end gap-1 text-right">
+                  <span>{timeAgo(h.at)}</span>
+                  <span className="opacity-60">
+                    {h.undone ? (
+                      "undone"
+                    ) : (
+                      <>
+                        {h.files ?? "?"} files{h.skipped ? `, ${h.skipped} skipped` : ""}
+                        {!h.folderExists && " · folder missing"}
+                      </>
+                    )}
+                  </span>
+                </div>
+                {!h.undone && h.folderExists && (
+                  <div className="flex shrink-0 gap-1">
+                    {h.albumId && (
+                      <Link href={`/albums/${h.albumId}`}>
+                        <Button variant="ghost" className="h-7 px-2 text-xs">Open</Button>
+                      </Link>
+                    )}
+                    <Button
+                      variant="ghost"
+                      className="h-7 px-2 text-xs"
+                      onClick={() => window.ipc.invoke("importer:reveal", h.folder)}
+                    >
+                      Show in Finder
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
