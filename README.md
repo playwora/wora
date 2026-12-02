@@ -86,6 +86,15 @@ A bit simpler process would be to download the latest build through [here](https
 | Repeat (off → all → one) | <kbd>⌥</kbd> + <kbd>R</kbd> | <kbd>Ctrl</kbd> + <kbd>R</kbd> |
 | Favourite current track | <kbd>⌥</kbd> + <kbd>⇧</kbd> + <kbd>B</kbd> | <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> |
 
+### 🎚️ Equalizer
+
+Open the equalizer from the sliders button in the player bar, or from **Settings → Playback**. It's a parametric EQ with up to 20 bands: peak, low/high shelf, low/high pass and notch.
+
+- Built-in presets, and you can save your own.
+- **Import** or **Paste** an [AutoEQ](https://autoeq.app) / Equalizer APO `ParametricEQ.txt` for headphone correction. **Copy** exports the current EQ in the same format.
+- Drag the dots on the graph to move bands, and scroll on a dot to change its width. A warning appears when the bands boost enough to clip, and **Auto** sets a preamp that prevents it.
+- Until you first turn the EQ on, audio plays exactly as before. Once it's on, playback runs through Web Audio at your output device's sample rate.
+
 ### 📥 Importing Downloads
 
 The **Import** page moves finished downloads into your library as `Artist/Album (Year)/NN - Title.ext`. It looks for a `Soulseek Downloads` folder inside your music folder, or another folder you choose. That folder is never scanned into the library itself.

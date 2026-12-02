@@ -32,6 +32,7 @@ import {
 import { connectLastFm, disconnectLastFm, getUserInfo } from "@/lib/lastfm";
 import { coverUrl } from "@/lib/media";
 import { REPLAYGAIN_KEY, readReplayGainMode } from "@/components/main/player";
+import { openEqualizer, useEqSettings } from "@/components/main/equalizer";
 import type { ReplayGainMode } from "@/lib/audioEngine";
 
 const notify = (success: boolean, message: string) =>
@@ -98,6 +99,7 @@ export default function SettingsPage() {
   const scanning = !!scan && scan.phase !== "done" && scan.phase !== "error";
 
   const [replayGain, setReplayGain] = useState<ReplayGainMode>("off");
+  const [eq, setEq] = useEqSettings();
 
   const [lastFm, setLastFm] = useState<LastFmSettings | null>(null);
   const [lastFmUser, setLastFmUser] = useState<any>(null);
@@ -412,6 +414,24 @@ export default function SettingsPage() {
                   <SelectItem value="album">Album</SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-8">
+            <div className="flex flex-col">
+              <p className="text-sm font-medium">Equalizer</p>
+              <p className="opacity-50">
+                {eq.enabled
+                  ? `On: ${eq.preset ?? "Custom"}, ${eq.bands.length} bands, preamp ${eq.preamp.toFixed(1)} dB.`
+                  : "Off."}{" "}
+                Parametric EQ with AutoEQ / Equalizer APO import. Also in the player bar.
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <Switch checked={eq.enabled} onCheckedChange={(enabled) => setEq({ ...eq, enabled })} />
+              <Button variant="outline" className="w-fit text-xs" onClick={openEqualizer}>
+                Open
+              </Button>
             </div>
           </div>
 

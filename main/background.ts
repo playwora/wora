@@ -224,6 +224,9 @@ const registerWoraProtocol = () => {
       "Content-Type": MIME[path.extname(filePath).toLowerCase()] || "application/octet-stream",
       "Accept-Ranges": "bytes",
       "Cache-Control": "no-cache",
+      // Audio elements load with crossOrigin="anonymous" so the equalizer
+      // (Web Audio) may read their samples; app:// and dev origins differ.
+      "Access-Control-Allow-Origin": "*",
     };
 
     const range = request.headers.get("range");

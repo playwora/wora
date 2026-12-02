@@ -5,7 +5,19 @@
  * standby is started immediately (before React re-renders), which removes
  * the load gap between tracks. This is "near-gapless": HTMLAudio can't
  * guarantee sample-accurate joins, but the audible gap drops to a few ms.
+ *
+ * The equalizer runs on Web Audio. The graph is only created the first time
+ * the EQ is switched on; until then audio goes straight from the elements to
+ * the output, exactly as before. Once it exists:
+ *
+ *   element A -> gain A ─┐
+ *                        ├─> preamp -> band filters... -> output
+ *   element B -> gain B ─┘
+ *
+ * and volume / ReplayGain move from element.volume to the per-element gains.
  */
+
+import { bandNodeKey, createBandNode, setBiquad, type EqSettings, type FilterNode } from "./equalizer";
 
 export type ReplayGainMode = "off" | "track" | "album";
 
@@ -69,6 +81,12 @@ export class AudioEngine {
   private autoAdvancedSrc: string | null = null;
   private loadToken = 0;
 
+  private ctx: AudioContext | null = null;
+  private elementGains = new Map<HTMLAudioElement, GainNode>();
+  private preamp: GainNode | null = null;
+  private bandNodes: { key: string; node: FilterNode }[] = [];
+  private eq: EqSettings | null = null;
+
   constructor() {
     this.current = this.createElement();
     this.standby = this.createElement();
@@ -77,6 +95,8 @@ export class AudioEngine {
   private createElement() {
     const el = new Audio();
     el.preload = "auto";
+    // Lets Web Audio read the samples (wora:// sends CORS headers).
+    el.crossOrigin = "anonymous";
 
     el.addEventListener("play", () => el === this.current && this.emit("play"));
     el.addEventListener("pause", () => el === this.current && !el.ended && this.emit("pause"));
@@ -137,6 +157,7 @@ export class AudioEngine {
     this.applyVolume();
     this.current.loop = this.loop;
     this.current.currentTime = 0;
+    this.resumeContext();
     this.current.play().catch(() => undefined);
     this.emit("loaded", this.duration);
 
@@ -181,6 +202,7 @@ export class AudioEngine {
     this.applyVolume();
 
     if (autoplay) {
+      this.resumeContext();
       this.current.play().catch((err) => {
         if (token === this.loadToken && err?.name !== "AbortError") {
           this.emit("error", err?.message || "Playback failed");
@@ -222,6 +244,7 @@ export class AudioEngine {
 
   play() {
     if (!this.current.getAttribute("src")) return;
+    this.resumeContext();
     this.current.play().catch(() => undefined);
   }
 
@@ -263,8 +286,91 @@ export class AudioEngine {
 
   private applyVolume() {
     // Perceptual curve: slider position -> amplitude.
-    const amplitude = this.volume * this.volume;
-    this.current.volume = this.muted ? 0 : clamp01(amplitude * this.gain);
+    const amplitude = this.muted ? 0 : this.volume * this.volume;
+    const level = clamp01(amplitude * this.gain);
+    if (!this.ctx) {
+      this.current.volume = level;
+      return;
+    }
+    this.current.volume = 1;
+    this.standby.volume = 1;
+    const t = this.ctx.currentTime;
+    this.elementGains.get(this.current)?.gain.setTargetAtTime(level, t, 0.01);
+    // The standby element is paused; give it its own level ready for the switch.
+    this.elementGains.get(this.standby)?.gain.setValueAtTime(clamp01(amplitude * this.standbyGain), t);
+  }
+
+  /* ------------------------------ equalizer ------------------------------ */
+
+  private resumeContext() {
+    if (this.ctx?.state === "suspended") this.ctx.resume().catch(() => undefined);
+  }
+
+  private ensureGraph() {
+    if (this.ctx) return true;
+    try {
+      const ctx = new AudioContext({ latencyHint: "playback" });
+      const preamp = ctx.createGain();
+      for (const el of [this.current, this.standby]) {
+        const gain = ctx.createGain();
+        ctx.createMediaElementSource(el).connect(gain);
+        gain.connect(preamp);
+        this.elementGains.set(el, gain);
+      }
+      preamp.connect(ctx.destination);
+      this.ctx = ctx;
+      this.preamp = preamp;
+      this.applyVolume();
+      return true;
+    } catch (err) {
+      console.error("Could not start the equalizer:", err);
+      this.ctx = null;
+      return false;
+    }
+  }
+
+  /** Apply equalizer settings. Cheap to call on every slider move. */
+  setEq(eq: EqSettings) {
+    this.eq = eq;
+    if (!eq.enabled && !this.ctx) return; // never used: keep the direct path
+    if (!this.ensureGraph()) return;
+    const ctx = this.ctx!;
+    const preamp = this.preamp!;
+
+    const active = eq.enabled ? eq.bands : [];
+    const keys = active.map(bandNodeKey);
+    const sameShape =
+      keys.length === this.bandNodes.length && keys.every((k, i) => k === this.bandNodes[i].key);
+
+    if (sameShape) {
+      active.forEach((b, i) => {
+        const { node } = this.bandNodes[i];
+        if (node instanceof BiquadFilterNode) setBiquad(node, b, ctx, true);
+      });
+    } else {
+      // Rewire: preamp -> bands -> destination.
+      preamp.disconnect();
+      for (const { node } of this.bandNodes) node.disconnect();
+      this.bandNodes = active.map((b, i) => ({ key: keys[i], node: createBandNode(ctx, b) }));
+      let tail: AudioNode = preamp;
+      for (const { node } of this.bandNodes) {
+        tail.connect(node);
+        tail = node;
+      }
+      tail.connect(ctx.destination);
+    }
+
+    const preampGain = eq.enabled ? Math.pow(10, eq.preamp / 20) : 1;
+    preamp.gain.setTargetAtTime(preampGain, ctx.currentTime, 0.015);
+    this.resumeContext();
+  }
+
+  get eqActive() {
+    return !!(this.ctx && this.eq?.enabled);
+  }
+
+  get outputSampleRate() {
+    return this.ctx?.sampleRate ?? null;
   }
 
   get position() {

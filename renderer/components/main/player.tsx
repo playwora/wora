@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  IconAdjustmentsHorizontal,
   IconArrowsShuffle2,
   IconBrandLastfm,
   IconCheck,
@@ -61,6 +62,7 @@ import {
 import { POSITION_KEY, Song, usePlayer } from "@/context/playerContext";
 import { scrobbleTrack, updateNowPlaying } from "@/lib/lastfm";
 import { AudioEngine, computeGain, type ReplayGainMode } from "@/lib/audioEngine";
+import { EqualizerDialog, openEqualizer, useEqSettings } from "@/components/main/equalizer";
 import { coverUrl, fileUrl, formatQuality } from "@/lib/media";
 
 const NotificationToast = ({ success, message }: { success: boolean; message: string }) => (
@@ -307,6 +309,7 @@ export const Player = () => {
     typeof window !== "undefined" && localStorage.getItem("wora.muted") === "true",
   );
   const [replayGainMode, setReplayGainMode] = useState<ReplayGainMode>(() => readReplayGainMode());
+  const [eq] = useEqSettings();
   const [showLyrics, setShowLyrics] = useState(false);
   const [showQueue, setShowQueue] = useState(false);
   const [playlists, setPlaylists] = useState<{ id: number; name: string }[]>([]);
@@ -406,6 +409,8 @@ export const Player = () => {
   }, [engine, nextUp, gainFor]);
 
   useEffect(() => engine?.setLoop(repeat === "one"), [engine, repeat]);
+
+  useEffect(() => engine?.setEq(eq), [engine, eq]);
 
   useEffect(() => {
     engine?.setVolume(volume);
@@ -1017,6 +1022,7 @@ export const Player = () => {
                                     } (${replayGainMode === "off" ? "not applied" : `applying ${replayGainMode}`})`
                                   : null,
                               ],
+                              ["Equalizer", eq.enabled ? `${eq.preset ?? "Custom"} (${eq.bands.length} bands)` : null],
                               [
                                 "Last.fm",
                                 lastFm.enabled
@@ -1043,6 +1049,16 @@ export const Player = () => {
                     </DialogContent>
                   )}
                 </Dialog>
+
+                <Button
+                  variant="ghost"
+                  onClick={openEqualizer}
+                  title={eq.enabled ? `Equalizer: ${eq.preset ?? "Custom"}` : "Equalizer (off)"}
+                  className={eq.enabled ? "opacity-100!" : undefined}
+                >
+                  <IconAdjustmentsHorizontal stroke={2} size={15} />
+                </Button>
+                <EqualizerDialog />
 
                 <Button variant="ghost" onClick={() => setShowQueue((v) => !v)} title="Queue">
                   <IconList stroke={2} size={15} />
