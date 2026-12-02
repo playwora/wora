@@ -1,5 +1,6 @@
 import {
   IconDeviceDesktop,
+  IconDownload,
   IconFocusCentered,
   IconInbox,
   IconList,
@@ -107,6 +108,11 @@ const Navbar = () => {
       href: "/artists",
       icon: <IconUser stroke={2} size={20} />,
       label: "Artists",
+    },
+    {
+      href: "/import",
+      icon: <IconDownload stroke={2} size={20} />,
+      label: "Import",
     },
   ];
 

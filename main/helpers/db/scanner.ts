@@ -38,6 +38,13 @@ const DISC_FOLDER = /^(cd|disc|disk)\s*\d+/i;
 // incomplete or unsorted files that shouldn't show up as library tracks.
 const IGNORED_FOLDERS = new Set(["soulseek downloads"]);
 
+// Specific absolute paths to skip (e.g. a custom downloads folder chosen
+// on the Import page).
+let ignoredPaths = new Set<string>();
+export const setIgnoredPaths = (paths: (string | null | undefined)[]) => {
+  ignoredPaths = new Set(paths.filter(Boolean).map((p) => path.resolve(p as string)));
+};
+
 const PARSE_CONCURRENCY = 4;
 
 type AlbumRow = typeof albums.$inferSelect;
@@ -109,7 +116,9 @@ async function walkLibrary(root: string) {
       }
 
       if (isDir) {
-        if (!IGNORED_FOLDERS.has(entry.name.toLowerCase())) subdirs.push(full);
+        if (!IGNORED_FOLDERS.has(entry.name.toLowerCase()) && !ignoredPaths.has(path.resolve(full))) {
+          subdirs.push(full);
+        }
         continue;
       }
       if (!isFile) continue;

@@ -86,6 +86,15 @@ A bit simpler process would be to download the latest build through [here](https
 | Repeat (off → all → one) | <kbd>⌥</kbd> + <kbd>R</kbd> | <kbd>Ctrl</kbd> + <kbd>R</kbd> |
 | Favourite current track | <kbd>⌥</kbd> + <kbd>⇧</kbd> + <kbd>B</kbd> | <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> |
 
+### 📥 Importing Downloads
+
+The **Import** page moves finished downloads into your library as `Artist/Album (Year)/NN - Title.ext`. It looks for a `Soulseek Downloads` folder inside your music folder, or another folder you choose. That folder is never scanned into the library itself.
+
+- Artist, album, year and track numbers come from the file tags. When tags are missing they're guessed from folder and file names and flagged for you to check. Soulseek's `complete/<username>/` folders are never mistaken for artist names.
+- Existing artist and album folders are reused even if the capitalisation differs, so `Protest the Hero` files go into an existing `Protest The Hero` folder.
+- Albums with missing track numbers (often still downloading) and guessed names aren't selected by default. Files in `downloading/` are skipped.
+- Nothing is overwritten. Emptied download folders are cleaned up, and **Undo Last Import** moves everything back.
+
 ### 🎧 Last.fm
 
 Wora scrobbles directly to Last.fm using your own (free) API account, so your password never passes through Wora or a third-party server:

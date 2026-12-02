@@ -46,9 +46,18 @@ import {
   updateSettings,
 } from "./helpers/db/connectDB";
 import { initDatabase } from "./helpers/db/createDB";
-import { scanLibrary, type ScanProgress } from "./helpers/db/scanner";
+import { scanLibrary, setIgnoredPaths, type ScanProgress } from "./helpers/db/scanner";
 import { initializeLastFmHandlers } from "./helpers/lastfm-service";
 import { initializeDiscordRpc, setDiscordEnabled } from "./helpers/discord-rpc";
+import {
+  applyImport,
+  findSourceRoot,
+  lastImport,
+  previewTarget,
+  scanDownloads,
+  undoLastImport,
+  type ApplyAlbum,
+} from "./helpers/importer";
 
 electronLog.initialize();
 electronLog.transports.file.level = "info";
@@ -170,7 +179,8 @@ let allowedRoots: string[] = [];
 
 const refreshAllowedRoots = async () => {
   const s = await getSettings();
-  allowedRoots = [app.getPath("userData"), s?.musicFolder]
+  setIgnoredPaths([readImportSettings().sourceOverride]);
+  allowedRoots = [app.getPath("userData"), s?.musicFolder, readImportSettings().sourceOverride]
     .filter(Boolean)
     .map((p) => path.resolve(p as string));
 };
@@ -509,6 +519,99 @@ ipcMain.handle("removeSongFromPlaylist", async (_, data) => {
   const removed = await removeSongFromPlaylist(data.playlistId, data.songId);
   invalidateCache();
   return removed;
+});
+
+/* ------------------------------------------------------------------------ */
+/* IPC: importing downloads into the library                                 */
+/* ------------------------------------------------------------------------ */
+
+type ImportSettings = { sourceOverride?: string | null };
+const IMPORT_SETTINGS_FILE = () => path.join(app.getPath("userData"), "import-settings.json");
+
+function readImportSettings(): ImportSettings {
+  try {
+    return JSON.parse(fs.readFileSync(IMPORT_SETTINGS_FILE(), "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+const importContext = async () => {
+  const s = await getSettings();
+  const musicFolder = s?.musicFolder;
+  const sourceRoot = musicFolder
+    ? await findSourceRoot(musicFolder, readImportSettings().sourceOverride)
+    : null;
+  return { musicFolder, sourceRoot };
+};
+
+ipcMain.handle("importer:scan", async () => {
+  const { musicFolder, sourceRoot } = await importContext();
+  const result = await scanDownloads(sourceRoot);
+  const albums = await Promise.all(
+    result.albums.map(async (a) => ({ ...a, target: await previewTarget(musicFolder, a) })),
+  );
+
+  // Two downloads of the same album (e.g. from different peers) would write
+  // the same files; flag them so the user picks one.
+  const owners = new Map<string, number[]>();
+  albums.forEach((a, i) =>
+    a.target.files.forEach((f) => {
+      const key = f.target.toLowerCase();
+      owners.set(key, [...(owners.get(key) || []), i]);
+    }),
+  );
+  albums.forEach((a, i) => {
+    const others = new Set<number>();
+    a.target.files.forEach((f) =>
+      owners.get(f.target.toLowerCase())!.forEach((j) => j !== i && others.add(j)),
+    );
+    if (others.size) {
+      const from = [...others]
+        .flatMap((j) => albums[j].sourceFolders)
+        .map((f) => path.relative(result.sourceRoot!, f))
+        .join(", ");
+      a.warnings.push(`Another download (${from}) would create the same files. Import only one of them.`);
+    }
+  });
+  return { ...result, musicFolder, albums, lastImport: lastImport() };
+});
+
+ipcMain.handle("importer:preview", async (_, album) => {
+  const { musicFolder } = await importContext();
+  return previewTarget(musicFolder, album);
+});
+
+ipcMain.handle("importer:apply", async (_, albums: ApplyAlbum[]) => {
+  const { musicFolder, sourceRoot } = await importContext();
+  if (!musicFolder || !sourceRoot) throw new Error("No downloads folder found");
+  const result = await applyImport(musicFolder, sourceRoot, albums || []);
+  if (result.moved) {
+    runScan(musicFolder).catch((err) => logger.error("Rescan after import failed:", err));
+  }
+  logger.info(`Imported ${result.moved} files into ${result.albums.length} album folder(s)`);
+  return result;
+});
+
+ipcMain.handle("importer:undo", async () => {
+  const { musicFolder } = await importContext();
+  const result = await undoLastImport();
+  if (result.restored && musicFolder) {
+    runScan(musicFolder).catch((err) => logger.error("Rescan after undo failed:", err));
+  }
+  return { ...result, lastImport: lastImport() };
+});
+
+ipcMain.handle("importer:chooseSource", async (_, reset?: boolean) => {
+  let sourceOverride: string | null = null;
+  if (!reset) {
+    const res = await dialog.showOpenDialog({ properties: ["openDirectory"] });
+    if (res.canceled || !res.filePaths[0]) return { canceled: true };
+    sourceOverride = res.filePaths[0];
+  }
+  fs.writeFileSync(IMPORT_SETTINGS_FILE(), JSON.stringify({ sourceOverride }));
+  await refreshAllowedRoots();
+  return { canceled: false, sourceOverride };
 });
 
 /* ------------------------------------------------------------------------ */
