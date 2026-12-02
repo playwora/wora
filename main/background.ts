@@ -54,6 +54,8 @@ import {
   applyImport,
   findSourceRoot,
   importHistory,
+  keptTracks,
+  trashLeftovers,
   lastImport,
   previewTarget,
   scanDownloads,
@@ -560,7 +562,10 @@ ipcMain.handle("importer:scan", async () => {
   const { musicFolder, sourceRoot } = await importContext();
   const result = await scanDownloads(sourceRoot);
   const albums = await Promise.all(
-    result.albums.map(async (a) => ({ ...a, target: await previewTarget(musicFolder, a) })),
+    result.albums.map(async (a) => ({
+      ...a,
+      target: await previewTarget(musicFolder, { ...a, tracks: keptTracks(a) }),
+    })),
   );
 
   // Two downloads of the same album (e.g. from different peers) would write
@@ -600,7 +605,9 @@ ipcMain.handle("importer:history", async (_, limit?: number) => {
       albumId: lib?.id ?? null,
       cover: lib?.cover ?? null,
       folderRel: i.folder && musicFolder ? path.relative(musicFolder, i.folder) : i.folder,
-      sourcesRel: (i.sources || []).map((s) => (sourceRoot ? path.relative(sourceRoot, s) : s)),
+      sourcesRel: (i.sources || []).map(
+        (s) => (sourceRoot ? path.relative(sourceRoot, s) : s) || "top of downloads folder",
+      ),
     };
   });
 });
@@ -640,6 +647,12 @@ ipcMain.handle("importer:undo", async () => {
     runScan(musicFolder).catch((err) => logger.error("Rescan after undo failed:", err));
   }
   return { ...result, lastImport: lastImport() };
+});
+
+ipcMain.handle("importer:cleanLeftovers", async (_, folders: string[]) => {
+  const { sourceRoot } = await importContext();
+  if (!sourceRoot) return 0;
+  return trashLeftovers(sourceRoot, Array.isArray(folders) ? folders : []);
 });
 
 ipcMain.handle("importer:chooseSource", async (_, reset?: boolean) => {

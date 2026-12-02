@@ -1,7 +1,8 @@
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-import { app } from "electron";
+import { app, shell } from "electron";
+import os from "os";
 import { parseFile } from "music-metadata";
 import { AUDIO_EXTENSIONS } from "./db/scanner";
 
@@ -45,6 +46,24 @@ export type ImportTrack = {
   artist: string | null;
   ext: string;
   size: number;
+  // Audio quality, used to choose between duplicate downloads
+  codec: string | null;
+  lossless: boolean;
+  sampleRate: number | null;
+  bitDepth: number | null;
+  bitrate: number | null;
+  duration: number | null;
+  /** Download folder relative to the downloads root ("" = top level). */
+  from: string;
+};
+
+/** The same track downloaded more than once (e.g. from different users). */
+export type DuplicateGroup = {
+  key: string;
+  label: string; // "Track 5" / "Disc 2, track 5" / title
+  options: string[]; // track sources, best quality first
+  keep: string; // source chosen to import
+  note?: string; // e.g. copies differ in length
 };
 
 export type ImportAlbum = {
@@ -57,9 +76,19 @@ export type ImportAlbum = {
   albumSource: Source;
   needsReview: boolean;
   warnings: string[];
+  /** All downloaded files for this album, including duplicate copies. */
   tracks: ImportTrack[];
+  duplicates: DuplicateGroup[];
   images: string[];
   cover: string | null; // URL for preview (wora:// path or data URL)
+};
+
+/** Tracks that will actually be imported, given each duplicate group's pick. */
+export const keptTracks = (a: Pick<ImportAlbum, "tracks" | "duplicates">) => {
+  const discard = new Set(
+    (a.duplicates || []).flatMap((d) => d.options.filter((o) => o !== d.keep)),
+  );
+  return a.tracks.filter((t) => !discard.has(t.source));
 };
 
 export type TargetPreview = {
@@ -75,6 +104,8 @@ export type ScanResult = {
   sourceRoot: string | null;
   albums: ImportAlbum[];
   skipped: string[]; // e.g. folders still downloading
+  /** Download folders with no audio left, only .log/.cue/cover files. */
+  leftovers: string[];
 };
 
 /* ------------------------------------------------------------------------ */
@@ -221,6 +252,10 @@ export const findSourceRoot = async (musicFolder: string, override?: string | nu
 
 type RawFile = { path: string; dir: string; size: number };
 
+// Partial files some clients leave next to finished ones.
+const isPartialFile = (name: string) =>
+  /^INCOMPLETE/i.test(name) || /\.(part|partial|tmp|crdownload)$/i.test(name);
+
 const walkSource = async (root: string, skipped: string[]) => {
   const files: RawFile[] = [];
   const imagesByDir = new Map<string, string[]>();
@@ -242,6 +277,7 @@ const walkSource = async (root: string, skipped: string[]) => {
         }
         await walk(full);
       } else if (e.isFile()) {
+        if (isPartialFile(e.name)) continue;
         const ext = path.extname(e.name).toLowerCase();
         if (AUDIO_EXTENSIONS.has(ext)) {
           const st = await fs.promises.stat(full);
@@ -267,33 +303,350 @@ const pickCoverImage = (images: string[]) => {
 };
 
 /**
- * Folder names to use for guessing: the file's own folder, plus its parent
- * unless the parent is directly under the source root. Soulseek puts
- * downloads in "<root>/complete/<username>/<folder>", so the level right
- * below "complete" is a username, never an artist.
+ * Whether the first folder level under the downloads root is a username.
+ * True for the old Soulseek client ("complete/<user>/<folder>") and for
+ * Nicotine+ when its "username subfolders" option is on.
  */
-const folderCandidates = (dir: string, root: string) => {
-  const rel = path.relative(root, dir).split(path.sep).filter(Boolean);
-  const isSoulseekLayout = rel[0]?.toLowerCase() === "complete";
-  const meaningful = rel.slice(isSoulseekLayout ? 2 : 0);
-  return meaningful.reverse(); // nearest first
+const detectUserFolders = (sourceRoot: string) => {
+  try {
+    const conf = fs.readFileSync(path.join(os.homedir(), ".config", "nicotine", "config"), "utf8");
+    const dir = conf.match(/^downloaddir\s*=\s*(.+)$/m)?.[1]?.trim();
+    const sub = conf.match(/^usernamesubfolders\s*=\s*(\w+)/m)?.[1];
+    if (dir && path.resolve(dir.replace(/^~/, os.homedir())) === path.resolve(sourceRoot)) {
+      return sub?.toLowerCase() === "true";
+    }
+  } catch {
+    // Nicotine+ not installed or config unreadable
+  }
+  return false;
+};
+
+/**
+ * Folder names to use for guessing, nearest first. Container folders and
+ * username folders are never treated as artist or album names.
+ */
+const folderCandidates = (dir: string, root: string, userFolders: boolean) => {
+  let rel = path.relative(root, dir).split(path.sep).filter(Boolean);
+  if (rel[0] && /^(complete|completed|downloads|finished)$/i.test(rel[0])) {
+    rel = rel.slice(2); // Soulseek: complete/<username>/...
+  } else if (userFolders) {
+    rel = rel.slice(1); // Nicotine+ username subfolders
+  }
+  return rel.reverse();
+};
+
+/* ------------------------------------------------------------------------ */
+/* Quality ranking                                                           */
+/* ------------------------------------------------------------------------ */
+
+/** > 0 if `a` is a better copy than `b`. */
+export const compareQuality = (a: ImportTrack, b: ImportTrack) => {
+  const lossless = Number(a.lossless) - Number(b.lossless);
+  if (lossless) return lossless;
+  const depth = (a.bitDepth ?? 0) - (b.bitDepth ?? 0);
+  if (depth) return depth;
+  const rate = (a.sampleRate ?? 0) - (b.sampleRate ?? 0);
+  if (rate) return rate;
+  if (!a.lossless) {
+    const br = (a.bitrate ?? 0) - (b.bitrate ?? 0);
+    if (Math.abs(br) > 1000) return br;
+  }
+  // Same format: prefer the longer (not truncated) and then larger file.
+  const dur = (a.duration ?? 0) - (b.duration ?? 0);
+  if (Math.abs(dur) > 1) return dur;
+  return a.size - b.size;
+};
+
+export const qualityLabel = (t: ImportTrack) => {
+  const raw = t.codec || t.ext.replace(".", "").toUpperCase();
+  const codec = /MPEG.*Layer\s*3/i.test(raw) ? "MP3" : /AAC|MPEG-4/i.test(raw) ? "AAC" : raw;
+  if (t.lossless && t.sampleRate) {
+    const khz = t.sampleRate / 1000;
+    return `${codec} ${t.bitDepth ?? "?"}/${Number.isInteger(khz) ? khz : khz.toFixed(1)}`;
+  }
+  return t.bitrate ? `${codec} ${Math.round(t.bitrate / 1000)} kbps` : codec;
+};
+
+const fmtDuration = (s: number | null) =>
+  s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "?";
+
+/* ------------------------------------------------------------------------ */
+/* Scan                                                                      */
+/* ------------------------------------------------------------------------ */
+
+type Parsed = RawFile & {
+  tags: {
+    artist?: string;
+    albumArtist?: string;
+    album?: string;
+    year?: number;
+    track?: number;
+    disc?: number;
+    title?: string;
+  };
+  format: {
+    codec: string | null;
+    lossless: boolean;
+    sampleRate: number | null;
+    bitDepth: number | null;
+    bitrate: number | null;
+    duration: number | null;
+  };
+  picture?: { data: Uint8Array; format: string };
+};
+
+const finite = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? n : null);
+
+/** Choose the artist spelling shared by most files, if they all agree. */
+const consensusArtist = (names: string[]) => {
+  const classes: { names: string[] }[] = [];
+  for (const n of names) {
+    const c = classes.find((cl) => sameArtist(cl.names[0], n));
+    if (c) c.names.push(n);
+    else classes.push({ names: [n] });
+  }
+  if (classes.length !== 1) return { name: null, distinct: classes.length };
+  const counts = new Map<string, number>();
+  for (const n of classes[0].names) counts.set(n, (counts.get(n) || 0) + 1);
+  const name = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  return { name, distinct: 1 };
+};
+
+const buildAlbum = (
+  list: Parsed[],
+  sourceRoot: string,
+  userFolders: boolean,
+  imagesByDir: Map<string, string[]>,
+): ImportAlbum => {
+  const warnings: string[] = [];
+  const dirs = [...new Set(list.map((p) => p.dir))];
+
+  // Folder-name guesses from the nearest meaningful folder of any file.
+  const guessDir = dirs.find((d) => folderCandidates(d, sourceRoot, userFolders).length) ?? dirs[0];
+  const candidates = folderCandidates(guessDir, sourceRoot, userFolders);
+  const folderGuess = candidates.length ? guessFromFolder(candidates[0]) : {};
+  const parentGuess = candidates[1] ? guessFromFolder(candidates[1]) : {};
+
+  const tracks: ImportTrack[] = list.map((p) => {
+    const fg = guessFromFilename(path.basename(p.path));
+    return {
+      source: p.path,
+      disc: p.tags.disc ?? null,
+      track: p.tags.track ?? fg.track ?? null,
+      title: p.tags.title || fg.title || path.parse(p.path).name,
+      artist: p.tags.artist || fg.artist || null,
+      ext: path.extname(p.path).toLowerCase(),
+      size: p.size,
+      ...p.format,
+      from: path.relative(sourceRoot, p.dir),
+    };
+  });
+
+  // Artist
+  let artist = "";
+  let artistSource: Source = "unknown";
+  const albumArtists = consensusArtist(list.map((p) => p.tags.albumArtist).filter(Boolean) as string[]);
+  const trackArtists = consensusArtist(list.map((p) => p.tags.artist).filter(Boolean) as string[]);
+  if (albumArtists.name) {
+    artist = albumArtists.name;
+    artistSource = "tags";
+  } else if (trackArtists.name) {
+    artist = trackArtists.name;
+    artistSource = "tags";
+  } else if (trackArtists.distinct > 1) {
+    artist = VARIOUS;
+    artistSource = "tags";
+    warnings.push("Tracks have different artists and no album artist tag, so this is filed under Various Artists.");
+  } else {
+    const fromFiles = consensusArtist(tracks.map((t) => t.artist).filter(Boolean) as string[]);
+    if (folderGuess.artist) {
+      artist = folderGuess.artist;
+      artistSource = "folder";
+    } else if (fromFiles.name) {
+      artist = fromFiles.name;
+      artistSource = "filename";
+    } else if (parentGuess.album && !parentGuess.artist) {
+      artist = parentGuess.album; // "<Artist>/<Album>" layout
+      artistSource = "folder";
+    }
+  }
+
+  // Album
+  let album = "";
+  let albumSource: Source = "unknown";
+  const tagAlbums = list.map((p) => p.tags.album).filter(Boolean) as string[];
+  if (tagAlbums.length) {
+    const counts = new Map<string, number>();
+    tagAlbums.forEach((a) => counts.set(a, (counts.get(a) || 0) + 1));
+    album = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    albumSource = "tags";
+  } else if (folderGuess.album) {
+    album = folderGuess.album;
+    albumSource = "folder";
+  } else {
+    const fromFiles = new Set(list.map((p) => guessFromFilename(path.basename(p.path)).album).filter(Boolean));
+    if (fromFiles.size === 1) {
+      album = [...fromFiles][0]!;
+      albumSource = "filename";
+    }
+  }
+
+  const tagYears = list.map((p) => p.tags.year).filter(Boolean) as number[];
+  const year = tagYears.length ? Math.min(...tagYears) : folderGuess.year ?? parentGuess.year ?? null;
+
+  tracks.sort(
+    (a, b) =>
+      (a.disc ?? 1) - (b.disc ?? 1) ||
+      (a.track ?? 9999) - (b.track ?? 9999) ||
+      compareQuality(b, a) ||
+      a.source.localeCompare(b.source),
+  );
+
+  // Duplicate copies of the same track: keep the best quality one.
+  const multiDisc = new Set(tracks.map((t) => t.disc ?? 1)).size > 1;
+  const byKey = new Map<string, ImportTrack[]>();
+  for (const t of tracks) {
+    const key = t.track != null ? `${t.disc ?? 1}:${t.track}` : `t:${normalizeName(t.title)}`;
+    byKey.set(key, [...(byKey.get(key) || []), t]);
+  }
+  const duplicates: DuplicateGroup[] = [];
+  for (const [key, copies] of byKey) {
+    if (copies.length < 2) continue;
+    const ranked = [...copies].sort((a, b) => compareQuality(b, a));
+    const durations = ranked.map((c) => c.duration ?? 0).filter(Boolean);
+    const spread = durations.length ? Math.max(...durations) - Math.min(...durations) : 0;
+    const t = ranked[0];
+    duplicates.push({
+      key,
+      label:
+        t.track != null
+          ? `${multiDisc ? `Disc ${t.disc ?? 1}, track` : "Track"} ${t.track}: ${t.title}`
+          : t.title,
+      options: ranked.map((c) => c.source),
+      keep: ranked[0].source,
+      note:
+        spread > 2
+          ? `Copies differ in length (${ranked.map((c) => fmtDuration(c.duration)).join(" vs ")}). Check they're the same recording.`
+          : undefined,
+    });
+  }
+
+  // Missing track numbers (album may still be downloading)
+  const noNumber = [...byKey.keys()].filter((k) => k.startsWith("t:")).length;
+  if (noNumber) warnings.push(`${noNumber} track(s) have no track number.`);
+  const byDisc = new Map<number, Set<number>>();
+  for (const t of tracks) {
+    if (t.track == null) continue;
+    const d = t.disc ?? 1;
+    byDisc.set(d, (byDisc.get(d) || new Set()).add(t.track));
+  }
+  for (const [disc, nums] of byDisc) {
+    const max = Math.max(...nums);
+    const missing = [];
+    for (let i = 1; i <= max; i++) if (!nums.has(i)) missing.push(i);
+    if (missing.length) {
+      warnings.push(
+        `Missing track${missing.length > 1 ? "s" : ""} ${missing.join(", ")}${byDisc.size > 1 ? ` on disc ${disc}` : ""}. The album may still be downloading.`,
+      );
+    }
+  }
+
+  if (!artist) warnings.push("Couldn't work out the artist. Please enter it.");
+  if (!album) warnings.push("Couldn't work out the album. Please enter it.");
+  const guessed = artistSource !== "tags" || albumSource !== "tags";
+  if (artist && album && guessed) {
+    warnings.push("Artist/album were guessed from folder or file names. Please check them.");
+  }
+
+  // Cover preview: a folder image if present, else embedded art.
+  const images = dirs.flatMap((d) => (d === sourceRoot ? [] : imagesByDir.get(d) || []));
+  const coverImage = pickCoverImage(images);
+  let cover: string | null = null;
+  if (coverImage) {
+    cover = `wora://${encodeURIComponent(coverImage)}`;
+  } else {
+    const withPic = list.find((p) => p.picture);
+    if (withPic?.picture) {
+      cover = `data:${withPic.picture.format || "image/jpeg"};base64,${Buffer.from(withPic.picture.data).toString("base64")}`;
+    }
+  }
+
+  return {
+    id: crypto
+      .createHash("sha1")
+      .update(list.map((p) => p.path).sort().join("\n"))
+      .digest("hex")
+      .slice(0, 12),
+    sourceFolders: dirs,
+    artist,
+    album,
+    year,
+    artistSource,
+    albumSource,
+    needsReview: !artist || !album || guessed,
+    warnings,
+    tracks,
+    duplicates,
+    images,
+    cover,
+  };
+};
+
+/** Top-most folders under the downloads root that hold only leftovers. */
+const findLeftoverFolders = async (root: string, skipped: string[]) => {
+  const found: string[] = [];
+  const skip = new Set(skipped.map((p) => path.resolve(p)));
+  const visit = async (dir: string) => {
+    let entries: fs.Dirent[];
+    try {
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (!e.isDirectory() || e.name.startsWith(".")) continue;
+      const full = path.join(dir, e.name);
+      if (skip.has(path.resolve(full)) || SKIP_DIRS.has(e.name.toLowerCase())) continue;
+      const contents = (await fs.promises.readdir(full)).filter((n) => n !== ".DS_Store");
+      if (contents.length && (await onlyLeftovers(full))) found.push(full);
+      else await visit(full);
+    }
+  };
+  await visit(root);
+  return found;
+};
+
+/** Move leftover-only download folders to the Trash. */
+export const trashLeftovers = async (sourceRoot: string, folders: string[]) => {
+  let trashed = 0;
+  for (const dir of folders) {
+    if (!isInside(dir, sourceRoot) || !fs.existsSync(dir) || !(await onlyLeftovers(dir))) continue;
+    try {
+      await shell.trashItem(dir);
+      trashed++;
+      await pruneEmptyDirs(path.dirname(dir), sourceRoot, []);
+    } catch {
+      // leave it
+    }
+  }
+  return trashed;
 };
 
 export const scanDownloads = async (sourceRoot: string | null): Promise<ScanResult> => {
   const skipped: string[] = [];
-  if (!sourceRoot) return { sourceRoot, albums: [], skipped };
+  if (!sourceRoot) return { sourceRoot, albums: [], skipped, leftovers: [] };
 
+  const userFolders = detectUserFolders(sourceRoot);
   const { files, imagesByDir } = await walkSource(sourceRoot, skipped);
-
-  type Parsed = RawFile & {
-    tags: { artist?: string; albumArtist?: string; album?: string; year?: number; track?: number; disc?: number; title?: string };
-    picture?: { data: Uint8Array; format: string };
-  };
 
   const parsed: Parsed[] = [];
   for (const f of files) {
     try {
-      const { common } = await parseFile(f.path, { duration: false, skipCovers: false, skipPostHeaders: true });
+      const { common, format } = await parseFile(f.path, {
+        duration: true,
+        skipCovers: false,
+        skipPostHeaders: true,
+      });
       const pic = common.picture?.[0];
       parsed.push({
         ...f,
@@ -306,171 +659,72 @@ export const scanDownloads = async (sourceRoot: string | null): Promise<ScanResu
           disc: common.discNumber ?? undefined,
           title: common.title?.trim() || undefined,
         },
+        format: {
+          codec: format.codec || format.container || null,
+          lossless: !!format.lossless,
+          sampleRate: finite(format.sampleRate),
+          bitDepth: finite(format.bitsPerSample),
+          bitrate: finite(format.bitrate),
+          duration: finite(format.duration),
+        },
         picture: pic && pic.data.length <= PREVIEW_MAX_BYTES ? { data: pic.data, format: pic.format } : undefined,
       });
     } catch {
-      parsed.push({ ...f, tags: {} });
+      parsed.push({
+        ...f,
+        tags: {},
+        format: { codec: null, lossless: false, sampleRate: null, bitDepth: null, bitrate: null, duration: null },
+      });
     }
   }
 
-  // Group: tagged files by (album artist, album) so an album split across
-  // several download folders comes together; untagged files by folder.
+  // 1. Group tagged files by (artist, album); untagged files by folder.
   const groups = new Map<string, Parsed[]>();
   for (const p of parsed) {
     const artist = p.tags.albumArtist || p.tags.artist;
     const key =
       p.tags.album && artist
-        ? `tag:${normalizeName(artist)}|${normalizeName(p.tags.album)}`
+        ? `tag:${[...artistKeys(artist)].sort()[0]}|${normalizeName(p.tags.album)}`
         : `dir:${p.dir}`;
-    const list = groups.get(key) || [];
-    list.push(p);
-    groups.set(key, list);
+    groups.set(key, [...(groups.get(key) || []), p]);
   }
 
-  const albums: ImportAlbum[] = [];
-  for (const [key, list] of groups) {
-    const warnings: string[] = [];
-    const dirs = [...new Set(list.map((p) => p.dir))];
-    const tagged = key.startsWith("tag:");
-
-    // Folder-name guess from the nearest meaningful folder.
-    const candidates = folderCandidates(dirs[0], sourceRoot);
-    const folderGuess = candidates.length ? guessFromFolder(candidates[0]) : {};
-    const parentGuess = candidates[1] ? guessFromFolder(candidates[1]) : {};
-
-    const tracks: ImportTrack[] = list.map((p) => {
-      const fg = guessFromFilename(path.basename(p.path));
-      return {
-        source: p.path,
-        disc: p.tags.disc ?? null,
-        track: p.tags.track ?? fg.track ?? null,
-        title: p.tags.title || fg.title || path.parse(p.path).name,
-        artist: p.tags.artist || fg.artist || null,
-        ext: path.extname(p.path).toLowerCase(),
-        size: p.size,
-      };
-    });
-
-    // Artist
-    let artist = "";
-    let artistSource: Source = "unknown";
-    const tagAlbumArtists = new Set(list.map((p) => p.tags.albumArtist).filter(Boolean));
-    const tagArtists = new Set(list.map((p) => p.tags.artist).filter(Boolean));
-    if (tagAlbumArtists.size === 1) {
-      artist = [...tagAlbumArtists][0]!;
-      artistSource = "tags";
-    } else if (tagArtists.size === 1) {
-      artist = [...tagArtists][0]!;
-      artistSource = "tags";
-    } else if (tagArtists.size > 1) {
-      artist = VARIOUS;
-      artistSource = "tags";
-      warnings.push("Tracks have different artists and no album artist tag, so this is filed under Various Artists.");
-    } else {
-      const fromFiles = new Set(tracks.map((t) => t.artist).filter(Boolean));
-      if (folderGuess.artist) {
-        artist = folderGuess.artist;
-        artistSource = "folder";
-      } else if (fromFiles.size === 1) {
-        artist = [...fromFiles][0]!;
-        artistSource = "filename";
-      } else if (parentGuess.album && !parentGuess.artist) {
-        // "<Artist>/<Album>" layout inside the downloads folder
-        artist = parentGuess.album;
-        artistSource = "folder";
+  // 2. Merge groups that turn out to be the same album: the same release
+  //    downloaded from different users, a missing track fetched separately
+  //    (Nicotine+ saves single files at the top level), or artist names
+  //    spelled differently ("Iver, Bon" vs "Bon Iver").
+  let clusters = [...groups.values()].map((list) => ({
+    list,
+    album: buildAlbum(list, sourceRoot, userFolders, imagesByDir),
+  }));
+  let merged = true;
+  while (merged) {
+    merged = false;
+    outer: for (let i = 0; i < clusters.length; i++) {
+      for (let j = i + 1; j < clusters.length; j++) {
+        const a = clusters[i].album;
+        const b = clusters[j].album;
+        if (
+          a.artist &&
+          b.artist &&
+          a.album &&
+          b.album &&
+          normalizeName(a.album) === normalizeName(b.album) &&
+          sameArtist(a.artist, b.artist)
+        ) {
+          const list = [...clusters[i].list, ...clusters[j].list];
+          clusters[i] = { list, album: buildAlbum(list, sourceRoot, userFolders, imagesByDir) };
+          clusters.splice(j, 1);
+          merged = true;
+          break outer;
+        }
       }
     }
-
-    // Album
-    let album = "";
-    let albumSource: Source = "unknown";
-    const tagAlbums = new Set(list.map((p) => p.tags.album).filter(Boolean));
-    if (tagAlbums.size >= 1) {
-      album = [...tagAlbums][0]!;
-      albumSource = "tags";
-    } else if (folderGuess.album) {
-      album = folderGuess.album;
-      albumSource = "folder";
-    } else {
-      const fromFiles = new Set(list.map((p) => guessFromFilename(path.basename(p.path)).album).filter(Boolean));
-      if (fromFiles.size === 1) {
-        album = [...fromFiles][0]!;
-        albumSource = "filename";
-      }
-    }
-
-    // Year
-    const tagYears = list.map((p) => p.tags.year).filter(Boolean) as number[];
-    const year = tagYears.length ? Math.min(...tagYears) : folderGuess.year ?? parentGuess.year ?? null;
-
-    // Track sanity checks
-    tracks.sort(
-      (a, b) =>
-        (a.disc ?? 1) - (b.disc ?? 1) ||
-        (a.track ?? 9999) - (b.track ?? 9999) ||
-        a.source.localeCompare(b.source),
-    );
-    const noNumber = tracks.filter((t) => t.track == null).length;
-    if (noNumber) warnings.push(`${noNumber} track(s) have no track number.`);
-
-    const byDisc = new Map<number, number[]>();
-    for (const t of tracks) {
-      if (t.track == null) continue;
-      const d = t.disc ?? 1;
-      byDisc.set(d, [...(byDisc.get(d) || []), t.track]);
-    }
-    for (const [disc, nums] of byDisc) {
-      const seen = new Set<number>();
-      const dupes = nums.filter((n) => (seen.has(n) ? true : (seen.add(n), false)));
-      if (dupes.length) warnings.push(`Duplicate track number(s) ${[...new Set(dupes)].join(", ")}${byDisc.size > 1 ? ` on disc ${disc}` : ""}.`);
-      const max = Math.max(...nums);
-      const missing = [];
-      for (let i = 1; i <= max; i++) if (!seen.has(i)) missing.push(i);
-      if (missing.length) {
-        warnings.push(
-          `Missing track${missing.length > 1 ? "s" : ""} ${missing.join(", ")}${byDisc.size > 1 ? ` on disc ${disc}` : ""}. The album may still be downloading.`,
-        );
-      }
-    }
-
-    if (!artist) warnings.push("Couldn't work out the artist. Please enter it.");
-    if (!album) warnings.push("Couldn't work out the album. Please enter it.");
-    const guessed = artistSource !== "tags" || albumSource !== "tags";
-    if (artist && album && guessed) {
-      warnings.push("Artist/album were guessed from folder or file names. Please check them.");
-    }
-
-    // Cover preview: a folder image if present, else embedded art.
-    const images = dirs.flatMap((d) => imagesByDir.get(d) || []);
-    const coverImage = pickCoverImage(images);
-    let cover: string | null = null;
-    if (coverImage) {
-      cover = `wora://${encodeURIComponent(coverImage)}`;
-    } else {
-      const withPic = list.find((p) => p.picture);
-      if (withPic?.picture) {
-        cover = `data:${withPic.picture.format || "image/jpeg"};base64,${Buffer.from(withPic.picture.data).toString("base64")}`;
-      }
-    }
-
-    albums.push({
-      id: crypto.createHash("sha1").update(key).digest("hex").slice(0, 12),
-      sourceFolders: dirs,
-      artist,
-      album,
-      year,
-      artistSource,
-      albumSource,
-      needsReview: !artist || !album || guessed,
-      warnings,
-      tracks,
-      images,
-      cover,
-    });
   }
 
+  const albums = clusters.map((c) => c.album);
   albums.sort((a, b) => a.artist.localeCompare(b.artist) || a.album.localeCompare(b.album));
-  return { sourceRoot, albums, skipped };
+  return { sourceRoot, albums, skipped, leftovers: await findLeftoverFolders(sourceRoot, skipped) };
 };
 
 /* ------------------------------------------------------------------------ */
@@ -563,6 +817,7 @@ type HistoryAlbum = {
   skipped?: number;
   artistFolderExisted?: boolean;
   albumFolderExisted?: boolean;
+  duplicatesTrashed?: number;
 };
 
 type HistoryEntry = {
@@ -572,6 +827,8 @@ type HistoryEntry = {
   moves: Move[];
   createdDirs: string[];
   removedDirs: string[];
+  /** Lower-quality duplicates and leftover download folders sent to the Trash. */
+  trashed?: string[];
   undoneAt?: string;
 };
 
@@ -640,9 +897,38 @@ const pruneEmptyDirs = async (dir: string, stopAt: string, removed: string[]) =>
   }
 };
 
-export type ApplyAlbum = Pick<ImportAlbum, "id" | "artist" | "album" | "year" | "tracks" | "images">;
+export type ApplyAlbum = Pick<ImportAlbum, "id" | "artist" | "album" | "year" | "tracks" | "images"> & {
+  duplicates?: Pick<DuplicateGroup, "options" | "keep">[];
+};
+
+// Files a finished download folder may still hold once its audio is gone.
+const LEFTOVER_EXTS = new Set([
+  ".log", ".cue", ".m3u", ".m3u8", ".nfo", ".txt", ".sfv", ".md5", ".ffp", ".accurip",
+  ".pdf", ".url", ".db", ".ini", ...IMAGE_EXTS,
+]);
+
+/** True if `dir` holds no audio and only leftover files (recursively). */
+const onlyLeftovers = async (dir: string): Promise<boolean> => {
+  let entries: fs.Dirent[];
+  try {
+    entries = await fs.promises.readdir(dir, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  for (const e of entries) {
+    if (e.name === ".DS_Store") continue;
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) {
+      if (!(await onlyLeftovers(full))) return false;
+    } else if (!LEFTOVER_EXTS.has(path.extname(e.name).toLowerCase())) {
+      return false;
+    }
+  }
+  return true;
+};
 
 export type ApplyResult = {
+  trashed: number;
   importId: string | null;
   moved: number;
   skipped: { source: string; reason: string }[];
@@ -661,6 +947,7 @@ export const applyImport = async (
     moves: [],
     createdDirs: [],
     removedDirs: [],
+    trashed: [],
   };
   const skipped: ApplyResult["skipped"] = [];
   const done: ApplyResult["albums"] = [];
@@ -674,7 +961,8 @@ export const applyImport = async (
       continue;
     }
 
-    const plan = await previewTarget(musicFolder, { ...a, artist, album });
+    const tracks = keptTracks({ tracks: a.tracks, duplicates: (a.duplicates || []) as DuplicateGroup[] });
+    const plan = await previewTarget(musicFolder, { ...a, artist, album, tracks });
     const albumPath = path.join(musicFolder, plan.artistDir, plan.albumDir);
     if (!isInside(albumPath, musicFolder) || isInside(albumPath, sourceRoot)) {
       a.tracks.forEach((t) => skipped.push({ source: t.source, reason: "Destination outside the library" }));
@@ -725,6 +1013,25 @@ export const applyImport = async (
       }
     }
 
+    // Send the losing copies of duplicated tracks to the Trash, but only
+    // when the chosen copy actually made it into the library.
+    const movedSources = new Set(entry.moves.slice(movesBefore).map((m) => m.from));
+    let duplicatesTrashed = 0;
+    for (const group of a.duplicates || []) {
+      if (!movedSources.has(group.keep)) continue;
+      for (const other of group.options) {
+        if (other === group.keep || !isInside(other, sourceRoot) || !fs.existsSync(other)) continue;
+        try {
+          await shell.trashItem(other);
+          entry.trashed!.push(other);
+          touchedSourceDirs.add(path.dirname(other));
+          duplicatesTrashed++;
+        } catch (err: any) {
+          skipped.push({ source: other, reason: `Couldn't move duplicate to Trash: ${err?.message}` });
+        }
+      }
+    }
+
     const filesMoved = entry.moves
       .slice(movesBefore)
       .filter((m) => AUDIO_EXTENSIONS.has(path.extname(m.to).toLowerCase())).length;
@@ -738,12 +1045,28 @@ export const applyImport = async (
       skipped: skipped.length - skippedBefore,
       artistFolderExisted: plan.artistExists,
       albumFolderExisted: plan.albumExists,
+      duplicatesTrashed,
     });
     done.push({ artist, album, folder: path.relative(musicFolder, albumPath) });
   }
 
   for (const dir of touchedSourceDirs) {
     await pruneEmptyDirs(dir, sourceRoot, entry.removedDirs);
+  }
+
+  // Download folders now holding nothing but .log/.cue/cover leftovers go to
+  // the Trash too, so finished downloads don't pile up.
+  for (const dir of touchedSourceDirs) {
+    if (!fs.existsSync(dir) || !isInside(dir, sourceRoot)) continue;
+    if (await onlyLeftovers(dir)) {
+      try {
+        await shell.trashItem(dir);
+        entry.trashed!.push(dir);
+        await pruneEmptyDirs(path.dirname(dir), sourceRoot, entry.removedDirs);
+      } catch {
+        // leave it
+      }
+    }
   }
 
   if (entry.moves.length) {
@@ -753,6 +1076,7 @@ export const applyImport = async (
   }
 
   return {
+    trashed: entry.trashed!.length,
     importId: entry.moves.length ? entry.id : null,
     moved: entry.moves.filter((m) => AUDIO_EXTENSIONS.has(path.extname(m.to).toLowerCase())).length,
     skipped,
@@ -819,7 +1143,7 @@ export const importHistory = (limit = 10): HistoryItem[] => {
 export const undoLastImport = async () => {
   const history = readHistory();
   const index = lastActiveIndex(history);
-  if (index < 0) return { restored: 0, failed: [] as string[] };
+  if (index < 0) return { restored: 0, failed: [] as string[], inTrash: 0 };
   const entry = history[index];
 
   const failed: string[] = [];
@@ -853,5 +1177,7 @@ export const undoLastImport = async () => {
     history[index] = { ...entry, undoneAt: new Date().toISOString() };
   }
   writeHistory(history);
-  return { restored, failed };
+  // Trashed duplicates/leftovers aren't restored automatically; they can be
+  // put back from the Trash.
+  return { restored, failed, inTrash: entry.trashed?.length ?? 0 };
 };
