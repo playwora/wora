@@ -1,767 +1,546 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   IconArrowRight,
+  IconBrandDiscord,
   IconBrandLastfm,
   IconCheck,
-  IconRefresh,
+  IconExternalLink,
   IconLogout,
+  IconRefresh,
+  IconVolume,
   IconX,
 } from "@tabler/icons-react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormMessage,
-  FormLabel,
-  FormDescription,
-} from "@/components/ui/form";
+import { Form, FormControl, FormField, FormItem, FormMessage } from "@/components/ui/form";
 import { Button } from "@/components/ui/button";
 import Spinner from "@/components/ui/spinner";
 import { Avatar, AvatarImage } from "@/components/ui/avatar";
-import { toast } from "sonner";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Slider } from "@/components/ui/slider";
 import {
-  initializeLastFM,
-  getSessionKey,
-  logout as lastFmLogout,
-  getUserInfo,
-  initializeLastFMWithSession,
-} from "@/lib/lastfm";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { connectLastFm, disconnectLastFm, getUserInfo } from "@/lib/lastfm";
+import { coverUrl } from "@/lib/media";
+import { REPLAYGAIN_KEY, readReplayGainMode } from "@/components/main/player";
+import type { ReplayGainMode } from "@/lib/audioEngine";
 
-const formSchema = z.object({
-  name: z.string().min(2, {
-    message: "Username must be at least 2 characters long.",
-  }),
-  profilePicture: z.any().optional(),
-});
+const notify = (success: boolean, message: string) =>
+  toast(
+    <div className="flex w-fit items-center gap-2 text-xs">
+      {success ? (
+        <IconCheck className="text-green-400" stroke={2} size={16} />
+      ) : (
+        <IconX className="text-red-500" stroke={2} size={16} />
+      )}
+      {message}
+    </div>,
+  );
 
-const lastFmFormSchema = z.object({
-  lastFmUsername: z.string().min(1, {
-    message: "Username is required.",
-  }),
-  lastFmPassword: z.string().min(1, {
-    message: "Password is required.",
-  }),
-});
-
-const lastFmSettingsSchema = z.object({
-  enableLastFm: z.boolean().default(false),
-  scrobbleThreshold: z.number().min(50).max(100).default(50),
+const profileSchema = z.object({
+  name: z.string().min(2, { message: "Username must be at least 2 characters long." }),
 });
 
 type Settings = {
   name: string;
-  profilePicture: string;
+  profilePicture: string | null;
   musicFolder: string;
-  lastFmUsername?: string;
-  lastFmSessionKey?: string;
-  enableLastFm?: boolean;
-  scrobbleThreshold?: number;
+  enableDiscordRpc?: boolean;
 };
 
 type LastFmSettings = {
   lastFmUsername: string | null;
-  lastFmSessionKey: string | null;
+  lastFmConnected: boolean;
   enableLastFm: boolean;
   scrobbleThreshold: number;
+  lastFmApiKey: string | null;
+  hasLastFmApiSecret: boolean;
 };
 
-export default function Settings() {
+type ScanProgress = {
+  phase: "walking" | "reading" | "cleaning" | "done" | "error";
+  processed?: number;
+  total?: number;
+  added?: number;
+  updated?: number;
+  removed?: number;
+  error?: string;
+};
+
+const Card = ({ children, className = "" }: { children: React.ReactNode; className?: string }) => (
+  <div className={`wora-border rounded-2xl p-6 ${className}`}>{children}</div>
+);
+
+const SectionTitle = ({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) => (
+  <div className="flex items-center gap-2">
+    {icon}
+    <h2 className="text-lg font-medium">{children}</h2>
+  </div>
+);
+
+export default function SettingsPage() {
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [lastFmLoading, setLastFmLoading] = useState(false);
-  const [lastFmSettings, setLastFmSettings] = useState<LastFmSettings>({
-    lastFmUsername: null,
-    lastFmSessionKey: null,
-    enableLastFm: false,
-    scrobbleThreshold: 50,
+  const [saving, setSaving] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState("/userPicture.png");
+  const [pendingPicture, setPendingPicture] = useState<File | null>(null);
+
+  const [stats, setStats] = useState<{ songs: number; albums: number; playlists: number } | null>(null);
+  const [scan, setScan] = useState<ScanProgress | null>(null);
+  const scanning = !!scan && scan.phase !== "done" && scan.phase !== "error";
+
+  const [replayGain, setReplayGain] = useState<ReplayGainMode>("off");
+
+  const [lastFm, setLastFm] = useState<LastFmSettings | null>(null);
+  const [lastFmUser, setLastFmUser] = useState<any>(null);
+  const [apiKey, setApiKey] = useState("");
+  const [apiSecret, setApiSecret] = useState("");
+  const [threshold, setThreshold] = useState(50);
+  const [connecting, setConnecting] = useState(false);
+  const connectAbort = useRef<AbortController | null>(null);
+
+  const form = useForm<z.infer<typeof profileSchema>>({
+    resolver: zodResolver(profileSchema),
+    defaultValues: { name: "" },
   });
-  const [musicLoading, setMusicLoading] = useState(false);
-  const [previewUrl, setPreviewUrl] = useState("");
-  const [stats, setStats] = useState<{
-    songs: number;
-    albums: number;
-    playlists: number;
-  } | null>(null);
-  const [lastFmUserInfo, setLastFmUserInfo] = useState(null);
-  const [logoutLoading, setLogoutLoading] = useState(false);
 
-  useEffect(() => {
-    window.ipc.invoke("getSettings").then((response) => {
-      setSettings(response);
-      setPreviewUrl(
-        response?.profilePicture
-          ? `wora://${response.profilePicture}`
-          : "/userPicture.png",
-      );
+  const loadSettings = () =>
+    window.ipc.invoke("getSettings").then((s: Settings) => {
+      setSettings(s);
+      setPreviewUrl(coverUrl(s?.profilePicture, "/userPicture.png"));
+      form.reset({ name: s?.name || "" });
     });
 
-    window.ipc.invoke("getLastFmSettings").then((response) => {
-      setLastFmSettings(response);
-      lastFmSettingsForm.reset({
-        enableLastFm: response.enableLastFm,
-        scrobbleThreshold: response.scrobbleThreshold,
-      });
+  const loadStats = () => window.ipc.invoke("getLibraryStats").then(setStats);
 
-      // Fetch Last.fm user info if we have a session
-      if (
-        response.lastFmUsername &&
-        response.lastFmSessionKey &&
-        response.enableLastFm
-      ) {
-        initializeLastFMWithSession(
-          response.lastFmSessionKey,
-          response.lastFmUsername,
-        );
-        fetchUserInfo();
-      }
-    });
-
-    window.ipc.invoke("getLibraryStats").then((response) => {
-      setStats(response);
-    });
-  }, []);
-
-  // Fetch Last.fm user info
-  const fetchUserInfo = async () => {
-    try {
-      const userInfo = await getUserInfo();
-      if (userInfo) {
-        setLastFmUserInfo(userInfo);
-        console.log("Last.fm user info:", userInfo);
-      }
-    } catch (error) {
-      console.error("Failed to fetch Last.fm user info:", error);
-    }
-  };
-
-  const updateSettings = async (data: z.infer<typeof formSchema>) => {
-    setLoading(true);
-
-    let profilePicturePath = settings?.profilePicture;
-
-    if (
-      data.profilePicture &&
-      data.profilePicture instanceof FileList &&
-      data.profilePicture.length > 0
-    ) {
-      const file = data.profilePicture[0];
-      const fileData = await file.arrayBuffer();
-      try {
-        profilePicturePath = await window.ipc.invoke("uploadProfilePicture", {
-          name: file.name,
-          data: Array.from(new Uint8Array(fileData)),
-        });
-      } catch (error) {
-        console.error("Error uploading profile picture:", error);
-        toast(
-          <div className="flex w-fit items-center gap-2 text-xs">
-            <IconX className="text-red-500" stroke={2} size={16} />
-            Failed to upload profile picture. Using existing picture.
-          </div>,
-        );
-        // Fallback to the original profile picture
-        profilePicturePath = settings?.profilePicture;
-      }
-    } else {
-      // No new file selected, use the existing profile picture
-      profilePicturePath = settings?.profilePicture;
-    }
-
-    const updatedData = {
-      name: data.name,
-      profilePicture: profilePicturePath,
-    };
-
-    await window.ipc.invoke("updateSettings", updatedData).then((response) => {
-      if (response) {
-        setLoading(false);
-        setSettings((prevSettings) => ({ ...prevSettings, ...updatedData }));
-        toast.success("Your settings are updated.");
-      }
-    });
-  };
-
-  const connectToLastFm = async (data: z.infer<typeof lastFmFormSchema>) => {
-    setLastFmLoading(true);
-    try {
-      // Initialize LastFM and get a session key
-      const success = await initializeLastFM(
-        data.lastFmUsername,
-        data.lastFmPassword,
-      );
-      if (success) {
-        const sessionKey = getSessionKey();
-
-        if (sessionKey) {
-          // Save the Last.fm settings
-          await window.ipc.invoke("updateLastFmSettings", {
-            lastFmUsername: data.lastFmUsername,
-            lastFmSessionKey: sessionKey,
-            enableLastFm: true,
-            scrobbleThreshold: lastFmSettings.scrobbleThreshold || 50,
-          });
-
-          // Update local state
-          setLastFmSettings({
-            lastFmUsername: data.lastFmUsername,
-            lastFmSessionKey: sessionKey,
-            enableLastFm: true,
-            scrobbleThreshold: lastFmSettings.scrobbleThreshold || 50,
-          });
-
-          // Fetch user info
-          await fetchUserInfo();
-
-          // Reset form
-          lastFmForm.reset();
-
-          // Update settings form
-          lastFmSettingsForm.reset({
-            enableLastFm: true,
-            scrobbleThreshold: lastFmSettings.scrobbleThreshold || 50,
-          });
-
-          toast(
-            <div className="flex w-fit items-center gap-2 text-xs">
-              <IconCheck className="text-green-400" stroke={2} size={16} />
-              Successfully connected to Last.fm!
-            </div>,
-          );
-        }
+  const loadLastFm = () =>
+    window.ipc.invoke("getLastFmSettings").then((s: LastFmSettings) => {
+      setLastFm(s);
+      setApiKey(s?.lastFmApiKey || "");
+      setThreshold(s?.scrobbleThreshold || 50);
+      if (s?.lastFmConnected && s.lastFmUsername) {
+        getUserInfo(s.lastFmUsername).then(setLastFmUser).catch(() => undefined);
       } else {
-        toast(
-          <div className="flex w-fit items-center gap-2 text-xs">
-            <IconX className="text-red-500" stroke={2} size={16} />
-            Failed to connect to Last.fm. Check your credentials.
-          </div>,
-        );
+        setLastFmUser(null);
       }
-    } catch (error) {
-      console.error("Error connecting to Last.fm:", error);
-      toast(
-        <div className="flex w-fit items-center gap-2 text-xs">
-          <IconX className="text-red-500" stroke={2} size={16} />
-          An error occurred while connecting to Last.fm.
-        </div>,
-      );
-    } finally {
-      setLastFmLoading(false);
-    }
-  };
-
-  const disconnectFromLastFm = async () => {
-    setLogoutLoading(true);
-    try {
-      // Clear Last.fm session
-      lastFmLogout();
-
-      // Update database
-      await window.ipc.invoke("updateLastFmSettings", {
-        lastFmUsername: null,
-        lastFmSessionKey: null,
-        enableLastFm: false,
-        scrobbleThreshold: lastFmSettings.scrobbleThreshold || 50,
-      });
-
-      // Update local state
-      setLastFmSettings({
-        lastFmUsername: null,
-        lastFmSessionKey: null,
-        enableLastFm: false,
-        scrobbleThreshold: lastFmSettings.scrobbleThreshold || 50,
-      });
-
-      // Clear user info
-      setLastFmUserInfo(null);
-
-      toast(
-        <div className="flex w-fit items-center gap-2 text-xs">
-          <IconCheck className="text-green-400" stroke={2} size={16} />
-          Successfully disconnected from Last.fm
-        </div>,
-      );
-    } catch (error) {
-      console.error("Error disconnecting from Last.fm:", error);
-      toast(
-        <div className="flex w-fit items-center gap-2 text-xs">
-          <IconX className="text-red-500" stroke={2} size={16} />
-          Failed to disconnect from Last.fm
-        </div>,
-      );
-    } finally {
-      setLogoutLoading(false);
-    }
-  };
-
-  const updateLastFmSettings = async (
-    data: z.infer<typeof lastFmSettingsSchema>,
-  ) => {
-    try {
-      await window.ipc.invoke("updateLastFmSettings", {
-        lastFmUsername: lastFmSettings.lastFmUsername,
-        lastFmSessionKey: lastFmSettings.lastFmSessionKey,
-        enableLastFm: data.enableLastFm,
-        scrobbleThreshold: data.scrobbleThreshold,
-      });
-
-      setLastFmSettings({
-        ...lastFmSettings,
-        enableLastFm: data.enableLastFm,
-        scrobbleThreshold: data.scrobbleThreshold,
-      });
-
-      toast(
-        <div className="flex w-fit items-center gap-2 text-xs">
-          <IconCheck className="text-green-400" stroke={2} size={16} />
-          Last.fm settings updated successfully.
-        </div>,
-      );
-    } catch (error) {
-      console.error("Error updating Last.fm settings:", error);
-      toast(
-        <div className="flex w-fit items-center gap-2 text-xs">
-          <IconX className="text-red-500" stroke={2} size={16} />
-          Failed to update Last.fm settings.
-        </div>,
-      );
-    }
-  };
-
-  const form = useForm<z.infer<typeof formSchema>>({
-    resolver: zodResolver(formSchema),
-  });
-
-  const lastFmForm = useForm<z.infer<typeof lastFmFormSchema>>({
-    resolver: zodResolver(lastFmFormSchema),
-    defaultValues: {
-      lastFmUsername: "",
-      lastFmPassword: "",
-    },
-  });
-
-  const lastFmSettingsForm = useForm<z.infer<typeof lastFmSettingsSchema>>({
-    resolver: zodResolver(lastFmSettingsSchema),
-    defaultValues: {
-      enableLastFm: lastFmSettings.enableLastFm,
-      scrobbleThreshold: lastFmSettings.scrobbleThreshold,
-    },
-  });
+    });
 
   useEffect(() => {
-    if (settings) {
-      form.reset({
-        name: settings.name,
-        profilePicture: settings.profilePicture,
-      });
-    }
-  }, [settings]);
+    loadSettings();
+    loadStats();
+    loadLastFm();
+    setReplayGain(readReplayGainMode());
 
-  const rescanLibrary = () => {
-    setMusicLoading(true);
-    window.ipc
-      .invoke("rescanLibrary")
-      .then(() => {
-        setMusicLoading(false);
-        toast(
-          <div className="flex w-fit items-center gap-2 text-xs">
-            <IconCheck className="text-green-400" stroke={2} size={16} />
-            Your library is rescanned.
-          </div>,
-        );
-        window.ipc.invoke("getLibraryStats").then((response) => {
-          setStats(response);
-        });
-      })
-      .catch(() => setMusicLoading(false));
-  };
-
-  const scanLibrary = () => {
-    setMusicLoading(true);
-    window.ipc
-      .invoke("scanLibrary", true)
-      .then((response) => {
-        setMusicLoading(false);
-        if (response) return;
-        toast(
-          <div className="flex w-fit items-center gap-2 text-xs">
-            <IconCheck className="text-green-400" stroke={2} size={16} />
-            Your music folder is updated.
-          </div>,
-        );
-        window.ipc.invoke("getSettings").then((response) => {
-          setSettings(response);
-          setPreviewUrl(
-            response?.profilePicture
-              ? `wora://${response.profilePicture}`
-              : "/userPicture.png",
-          );
-        });
-
-        window.ipc.invoke("getLibraryStats").then((response) => {
-          setStats(response);
-        });
-      })
-      .catch(() => setMusicLoading(false));
-  };
+    const offProgress = window.ipc.on("library-scan-progress", (p: ScanProgress) => setScan(p));
+    const offUpdated = window.ipc.on("library-updated", () => loadStats());
+    const offLastFm = window.ipc.on("lastFmSettingsChanged", loadLastFm);
+    return () => {
+      offProgress();
+      offUpdated();
+      offLastFm();
+      connectAbort.current?.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     return () => {
-      if (previewUrl.startsWith("blob:")) {
-        URL.revokeObjectURL(previewUrl);
-      }
+      if (previewUrl.startsWith("blob:")) URL.revokeObjectURL(previewUrl);
     };
   }, [previewUrl]);
 
+  /* ------------------------------ profile ------------------------------ */
+
+  const saveProfile = async (data: z.infer<typeof profileSchema>) => {
+    setSaving(true);
+    try {
+      let profilePicture = settings?.profilePicture ?? null;
+      if (pendingPicture) {
+        try {
+          const buffer = await pendingPicture.arrayBuffer();
+          profilePicture = await window.ipc.invoke("uploadProfilePicture", {
+            name: pendingPicture.name,
+            data: Array.from(new Uint8Array(buffer)),
+          });
+        } catch {
+          notify(false, "Failed to upload profile picture. Keeping the existing one.");
+        }
+      }
+      await window.ipc.invoke("updateSettings", { name: data.name, profilePicture });
+      setPendingPicture(null);
+      await loadSettings();
+      toast.success("Your settings are updated.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /* ------------------------------ library ------------------------------ */
+
+  const rescan = async (force: boolean) => {
+    setScan({ phase: "walking" });
+    try {
+      const result = await window.ipc.invoke("rescanLibrary", force);
+      if (result) {
+        notify(
+          true,
+          `Library updated: ${result.added} added, ${result.updated} updated, ${result.removed} removed.`,
+        );
+      }
+    } catch {
+      notify(false, "Library scan failed.");
+      setScan(null);
+    }
+    loadStats();
+  };
+
+  const changeFolder = async () => {
+    try {
+      const result = await window.ipc.invoke("scanLibrary");
+      if (result?.canceled) return;
+      notify(true, "Your music folder is updated.");
+      loadSettings();
+      loadStats();
+    } catch {
+      notify(false, "Couldn't change the music folder.");
+    }
+  };
+
+  /* ------------------------------ playback ----------------------------- */
+
+  const changeReplayGain = (mode: ReplayGainMode) => {
+    setReplayGain(mode);
+    localStorage.setItem(REPLAYGAIN_KEY, mode);
+    window.dispatchEvent(new Event("wora:replaygain-changed"));
+  };
+
+  const toggleDiscord = async (enabled: boolean) => {
+    setSettings((s) => (s ? { ...s, enableDiscordRpc: enabled } : s));
+    await window.ipc.invoke("updateSettings", { enableDiscordRpc: enabled });
+  };
+
+  /* ------------------------------ Last.fm ------------------------------ */
+
+  const saveApiCredentials = async () => {
+    const data: Record<string, string | null> = { lastFmApiKey: apiKey.trim() || null };
+    if (apiSecret.trim()) data.lastFmApiSecret = apiSecret.trim();
+    const ok = await window.ipc.invoke("updateLastFmSettings", data);
+    setApiSecret("");
+    await loadLastFm();
+    notify(!!ok, ok ? "Last.fm API credentials saved." : "Couldn't save credentials.");
+  };
+
+  const connect = async () => {
+    setConnecting(true);
+    connectAbort.current = new AbortController();
+    try {
+      const username = await connectLastFm({ signal: connectAbort.current.signal });
+      notify(true, `Connected to Last.fm as ${username}.`);
+      await loadLastFm();
+    } catch (err: any) {
+      if (err?.message !== "Cancelled") notify(false, err?.message || "Couldn't connect to Last.fm.");
+    } finally {
+      setConnecting(false);
+    }
+  };
+
+  const disconnect = async () => {
+    await disconnectLastFm();
+    await loadLastFm();
+    notify(true, "Disconnected from Last.fm.");
+  };
+
+  const updateLastFmPrefs = async (patch: { enableLastFm?: boolean; scrobbleThreshold?: number }) => {
+    const ok = await window.ipc.invoke("updateLastFmSettings", patch);
+    if (ok) setLastFm((s) => (s ? { ...s, ...patch } : s));
+    else notify(false, "Failed to update Last.fm settings.");
+  };
+
+  const hasCredentials = !!lastFm?.lastFmApiKey && !!lastFm?.hasLastFmApiSecret;
+
+  /* ------------------------------- render ------------------------------ */
+
   return (
     <div className="flex flex-col gap-8">
-      <div className="flex flex-col gap-8">
-        <div className="flex flex-col">
-          <div className="mt-4 text-lg leading-6 font-medium">Settings</div>
-          <div className="opacity-50">You&apos;re on your own here.</div>
-        </div>
-        <div className="relative flex w-full flex-col gap-8">
-          <div className="flex w-full items-center gap-8">
-            <div className="wora-border h-48 w-2/5 rounded-2xl p-6">
-              <Form {...form}>
-                <form
-                  onSubmit={form.handleSubmit(updateSettings)}
-                  className="flex h-full flex-col justify-between text-xs"
-                >
-                  <div className="flex w-full items-center gap-4">
-                    <Label
-                      className="wora-transition w-fit cursor-pointer hover:opacity-50"
-                      htmlFor="profilePicture"
-                    >
-                      <Avatar className="h-20 w-20">
-                        <AvatarImage src={previewUrl} />
+      <div className="flex flex-col">
+        <div className="mt-4 text-lg leading-6 font-medium">Settings</div>
+        <div className="opacity-50">You&apos;re on your own here.</div>
+      </div>
+
+      <div className="flex w-full items-stretch gap-8">
+        {/* Profile */}
+        <Card className="w-2/5">
+          <Form {...form}>
+            <form onSubmit={form.handleSubmit(saveProfile)} className="flex h-full flex-col justify-between gap-6 text-xs">
+              <div className="flex w-full items-center gap-4">
+                <Label className="wora-transition w-fit cursor-pointer hover:opacity-50" htmlFor="profilePicture">
+                  <Avatar className="h-20 w-20">
+                    <AvatarImage src={previewUrl} />
+                  </Avatar>
+                </Label>
+                <input
+                  id="profilePicture"
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      setPendingPicture(file);
+                      setPreviewUrl(URL.createObjectURL(file));
+                    }
+                  }}
+                />
+                <div className="flex flex-col">
+                  <p className="text-sm font-medium">{settings?.name || "Wora User"}</p>
+                  <p className="opacity-50">A great listener of music.</p>
+                </div>
+              </div>
+              <div className="flex w-full items-center gap-2">
+                <FormField
+                  control={form.control}
+                  name="name"
+                  render={({ field }) => (
+                    <FormItem className="w-full">
+                      <FormControl>
+                        <Input placeholder="A username would be great." {...field} />
+                      </FormControl>
+                      <FormMessage className="text-xs" />
+                    </FormItem>
+                  )}
+                />
+                <Button className="w-fit justify-between text-xs" type="submit" disabled={saving}>
+                  Save
+                  {saving ? <Spinner className="h-3.5 w-3.5" /> : <IconArrowRight stroke={2} className="h-3.5 w-3.5" />}
+                </Button>
+              </div>
+            </form>
+          </Form>
+        </Card>
+
+        {/* Library */}
+        <Card className="flex w-3/5 flex-col justify-between gap-6 text-xs">
+          <div className="mt-2 flex w-full justify-around">
+            {(["songs", "albums", "playlists"] as const).map((k) => (
+              <div key={k} className="flex flex-col items-center gap-2 capitalize">
+                {k}
+                <p className="text-xl font-medium tabular-nums">{stats ? stats[k] : "–"}</p>
+              </div>
+            ))}
+          </div>
+
+          {scan && (
+            <div className="flex flex-col gap-1">
+              <div className="h-1 w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
+                <div
+                  className="h-full bg-black transition-all dark:bg-white"
+                  style={{
+                    width:
+                      scan.phase === "done"
+                        ? "100%"
+                        : scan.phase === "reading" && scan.total
+                          ? `${Math.round(((scan.processed || 0) / scan.total) * 100)}%`
+                          : "5%",
+                  }}
+                />
+              </div>
+              <p className="opacity-50">
+                {scan.phase === "walking" && "Looking for music files…"}
+                {scan.phase === "reading" && `Reading tags: ${scan.processed ?? 0} / ${scan.total ?? 0}`}
+                {scan.phase === "cleaning" && "Cleaning up…"}
+                {scan.phase === "done" &&
+                  `Up to date. ${scan.added ?? 0} added, ${scan.updated ?? 0} updated, ${scan.removed ?? 0} removed.`}
+                {scan.phase === "error" && (scan.error || "Scan failed")}
+              </p>
+            </div>
+          )}
+
+          <div className="flex w-full items-center gap-2">
+            <Input value={settings?.musicFolder || ""} className="w-full" disabled readOnly />
+            <Button
+              className="w-fit text-xs text-nowrap"
+              onClick={() => rescan(false)}
+              disabled={scanning}
+              title="Rescan for new, changed and removed files"
+            >
+              {scanning ? <Spinner className="h-3.5 w-3.5" /> : <IconRefresh stroke={2} className="h-3.5 w-3.5" />}
+            </Button>
+            <Button
+              variant="outline"
+              className="w-fit text-xs text-nowrap"
+              onClick={() => rescan(true)}
+              disabled={scanning}
+              title="Re-read the tags of every file"
+            >
+              Full Rescan
+            </Button>
+            <Button className="w-fit justify-between text-xs text-nowrap" onClick={changeFolder} disabled={scanning}>
+              Change Folder
+              <IconArrowRight stroke={2} className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        </Card>
+      </div>
+
+      {/* Playback */}
+      <div className="flex w-full flex-col gap-4">
+        <SectionTitle icon={<IconVolume stroke={2} size={20} />}>Playback</SectionTitle>
+        <Card className="flex flex-col gap-6 text-xs">
+          <div className="flex items-center justify-between gap-8">
+            <div className="flex flex-col">
+              <p className="text-sm font-medium">ReplayGain</p>
+              <p className="opacity-50">
+                Even out loudness using ReplayGain tags. &quot;Album&quot; keeps the dynamics between tracks of an album.
+              </p>
+            </div>
+            <div className="w-40">
+              <Select value={replayGain} onValueChange={(v) => changeReplayGain(v as ReplayGainMode)}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="off">Off</SelectItem>
+                  <SelectItem value="track">Track</SelectItem>
+                  <SelectItem value="album">Album</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-8">
+            <div className="flex items-center gap-3">
+              <IconBrandDiscord stroke={2} size={18} />
+              <div className="flex flex-col">
+                <p className="text-sm font-medium">Discord status</p>
+                <p className="opacity-50">
+                  Show what you&apos;re listening to on Discord. Looks up cover art on MusicBrainz.
+                </p>
+              </div>
+            </div>
+            <Switch checked={settings?.enableDiscordRpc !== false} onCheckedChange={toggleDiscord} />
+          </div>
+        </Card>
+      </div>
+
+      {/* Last.fm */}
+      <div className="flex w-full flex-col gap-4">
+        <SectionTitle icon={<IconBrandLastfm stroke={2} size={20} className="text-red-500" />}>
+          Last.fm
+        </SectionTitle>
+
+        <Card className="flex flex-col gap-6 text-xs">
+          {lastFm?.lastFmConnected ? (
+            <>
+              <div className="flex items-center justify-between">
+                <div className="flex flex-col">
+                  <div className="flex items-center gap-2">
+                    <p className="text-sm font-medium">Connected as {lastFm.lastFmUsername}</p>
+                    {lastFmUser?.image?.[1]?.["#text"] && (
+                      <Avatar className="h-6 w-6">
+                        <AvatarImage src={lastFmUser.image[1]["#text"]} />
                       </Avatar>
-                    </Label>
-                    <FormField
-                      control={form.control}
-                      name="profilePicture"
-                      render={({ field: { onChange, value, ...rest } }) => {
-                        const fileInputRef = useRef<HTMLInputElement>(null);
-                        return (
-                          <FormItem hidden className="w-full">
-                            <FormControl>
-                              <Input
-                                id="profilePicture"
-                                placeholder="Picture"
-                                type="file"
-                                accept="image/*"
-                                onChange={(e) => {
-                                  const files = e.target.files;
-                                  if (files && files.length > 0) {
-                                    const file = files[0];
-                                    onChange(files);
-                                    const objectUrl = URL.createObjectURL(file);
-                                    setPreviewUrl(objectUrl);
-                                  }
-                                }}
-                                ref={fileInputRef}
-                                {...rest}
-                              />
-                            </FormControl>
-                            <FormMessage className="text-xs" />
-                          </FormItem>
-                        );
-                      }}
-                    />
-                    <div className="flex flex-col">
-                      <p className="text-sm font-medium">
-                        {settings && settings.name
-                          ? settings.name
-                          : "Wora User"}
-                      </p>
-                      <p className="opacity-50">A great listener of music.</p>
-                    </div>
+                    )}
                   </div>
-                  <div className="flex w-full items-center gap-2">
-                    <FormField
-                      control={form.control}
-                      name="name"
-                      render={({ field }) => (
-                        <FormItem className="w-full">
-                          <FormControl>
-                            <Input
-                              placeholder="A username would be great."
-                              {...field}
-                            />
-                          </FormControl>
-                          <FormMessage className="text-xs" />
-                        </FormItem>
-                      )}
-                    />
-                    <Button
-                      className="w-fit justify-between text-xs"
-                      type="submit"
-                    >
-                      Save
-                      {loading ? (
-                        <Spinner className="h-3.5 w-3.5" />
-                      ) : (
-                        <IconArrowRight stroke={2} className="h-3.5 w-3.5" />
-                      )}
-                    </Button>
-                  </div>
-                </form>
-              </Form>
-            </div>
-            <div className="wora-border h-48 w-3/5 rounded-2xl p-6">
-              <div className="flex h-full flex-col justify-between text-xs">
-                <div className="flex w-full items-center gap-4">
-                  <div className="mt-4 flex w-full justify-around">
-                    <div className="flex flex-col items-center gap-2">
-                      Songs
-                      <p className="text-xl font-medium">
-                        {stats && stats.songs}
-                      </p>
-                    </div>
-                    <div className="flex flex-col items-center gap-2">
-                      Albums
-                      <p className="text-xl font-medium">
-                        {stats && stats.albums}
-                      </p>
-                    </div>
-                    <div className="flex flex-col items-center gap-2">
-                      Playlists
-                      <p className="text-xl font-medium">
-                        {stats && stats.playlists}
-                      </p>
-                    </div>
-                  </div>
+                  <a
+                    href={`https://www.last.fm/user/${encodeURIComponent(lastFm.lastFmUsername || "")}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-1 text-red-500 hover:underline"
+                  >
+                    View profile{lastFmUser ? ` (${Number(lastFmUser.playcount || 0).toLocaleString()} scrobbles)` : ""}
+                  </a>
                 </div>
-                <div className="flex w-full items-center gap-2">
-                  <Input
-                    value={settings && settings.musicFolder}
-                    className="w-full"
-                    disabled
+                <div className="flex items-center gap-3">
+                  <Button type="button" variant="outline" onClick={disconnect} className="flex items-center gap-1">
+                    <IconLogout stroke={2} size={14} />
+                    Disconnect
+                  </Button>
+                  <Switch
+                    checked={lastFm.enableLastFm}
+                    onCheckedChange={(v) => updateLastFmPrefs({ enableLastFm: v })}
                   />
-                  <Button
-                    className="w-fit justify-between text-xs text-nowrap"
-                    onClick={rescanLibrary}
-                  >
-                    <IconRefresh stroke={2} className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button
-                    className="w-fit justify-between text-xs text-nowrap"
-                    onClick={scanLibrary}
-                  >
-                    Update Music Folder
-                    {musicLoading ? (
-                      <Spinner className="h-3.5 w-3.5" />
-                    ) : (
-                      <IconArrowRight stroke={2} className="h-3.5 w-3.5" />
-                    )}
-                  </Button>
                 </div>
               </div>
-            </div>
-          </div>
 
-          {/* Last.fm Integration Section */}
-          <div className="flex w-full flex-col gap-4">
-            <div className="flex items-center gap-2">
-              <IconBrandLastfm stroke={2} size={20} className="text-red-500" />
-              <h2 className="text-lg font-medium">Last.fm Integration</h2>
-            </div>
-
-            {lastFmSettings.lastFmSessionKey ? (
-              // Show Last.fm settings if connected
-              <div className="wora-border rounded-2xl p-6">
-                <Form {...lastFmSettingsForm}>
-                  <form
-                    onSubmit={lastFmSettingsForm.handleSubmit(
-                      updateLastFmSettings,
-                    )}
-                    className="flex flex-col gap-4"
-                  >
-                    <div className="flex flex-col gap-4">
-                      <div className="flex items-center justify-between">
-                        <div className="flex flex-col">
-                          <div className="flex items-center gap-2">
-                            <p className="text-sm font-medium">
-                              Connected as: {lastFmSettings.lastFmUsername}
-                            </p>
-                            {lastFmUserInfo &&
-                              lastFmUserInfo.image &&
-                              lastFmUserInfo.image.length > 0 && (
-                                <Avatar className="h-6 w-6">
-                                  <AvatarImage
-                                    src={lastFmUserInfo.image[1]["#text"]}
-                                  />
-                                </Avatar>
-                              )}
-                          </div>
-                          <p className="text-xs opacity-50">
-                            Scrobble your played tracks to Last.fm
-                          </p>
-                          {lastFmUserInfo && (
-                            <a
-                              href={`https://www.last.fm/user/${lastFmSettings.lastFmUsername}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="mt-1 text-xs text-red-500 hover:underline"
-                            >
-                              View profile ({lastFmUserInfo.playcount || 0}{" "}
-                              scrobbles)
-                            </a>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            onClick={disconnectFromLastFm}
-                            disabled={logoutLoading}
-                            className="flex items-center gap-1"
-                          >
-                            {logoutLoading ? (
-                              <Spinner className="h-3.5 w-3.5" />
-                            ) : (
-                              <>
-                                <IconLogout stroke={2} size={14} />
-                                Logout
-                              </>
-                            )}
-                          </Button>
-                          <FormField
-                            control={lastFmSettingsForm.control}
-                            name="enableLastFm"
-                            render={({ field }) => (
-                              <FormItem className="flex items-center space-x-2">
-                                <FormControl>
-                                  <Switch
-                                    checked={field.value}
-                                    onCheckedChange={field.onChange}
-                                  />
-                                </FormControl>
-                              </FormItem>
-                            )}
-                          />
-                        </div>
-                      </div>
-
-                      <FormField
-                        control={lastFmSettingsForm.control}
-                        name="scrobbleThreshold"
-                        render={({ field }) => (
-                          <FormItem className="space-y-1">
-                            <div className="flex justify-between">
-                              <FormLabel className="text-xs">
-                                Scrobble Threshold: {field.value}%
-                              </FormLabel>
-                            </div>
-                            <FormControl>
-                              <Slider
-                                value={[field.value]}
-                                min={50}
-                                max={100}
-                                step={1}
-                                onValueChange={(vals) =>
-                                  field.onChange(vals[0])
-                                }
-                              />
-                            </FormControl>
-                            <FormDescription className="text-xs opacity-50">
-                              Track will scrobble after playing this percentage
-                              of its length
-                            </FormDescription>
-                          </FormItem>
-                        )}
-                      />
-                    </div>
-
-                    <div className="flex justify-end">
-                      <Button type="submit" className="w-fit text-xs">
-                        Save Last.fm Settings
-                      </Button>
-                    </div>
-                  </form>
-                </Form>
+              <div className="flex flex-col gap-2">
+                <p>Scrobble after {threshold}% of a track (or 4 minutes, whichever comes first)</p>
+                <Slider
+                  value={[threshold]}
+                  min={50}
+                  max={100}
+                  step={1}
+                  onValueChange={(v) => setThreshold(v[0])}
+                  onValueCommit={(v) => updateLastFmPrefs({ scrobbleThreshold: v[0] })}
+                />
               </div>
-            ) : (
-              // Show connection form if not connected
-              <div className="wora-border rounded-2xl p-6">
-                <Form {...lastFmForm}>
-                  <form
-                    onSubmit={lastFmForm.handleSubmit(connectToLastFm)}
-                    className="flex flex-col gap-4"
+            </>
+          ) : (
+            <>
+              <div className="flex flex-col gap-1">
+                <p className="text-sm font-medium">Connect to Last.fm</p>
+                <p className="opacity-50">
+                  Wora talks to Last.fm directly with your own free API account, and you sign in on last.fm, so your
+                  password never goes through Wora.{" "}
+                  <a
+                    href="https://www.last.fm/api/account/create"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-0.5 text-red-500 hover:underline"
                   >
-                    <div className="flex flex-col gap-1">
-                      <p className="text-sm font-medium">Connect to Last.fm</p>
-                      <p className="mb-2 text-xs opacity-50">
-                        Connect your Last.fm account to scrobble tracks
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                      <FormField
-                        control={lastFmForm.control}
-                        name="lastFmUsername"
-                        render={({ field }) => (
-                          <FormItem className="flex flex-col">
-                            <FormLabel className="text-xs">
-                              Last.fm Username
-                            </FormLabel>
-                            <FormControl>
-                              <Input placeholder="Username" {...field} />
-                            </FormControl>
-                            <FormMessage className="text-xs" />
-                          </FormItem>
-                        )}
-                      />
-
-                      <FormField
-                        control={lastFmForm.control}
-                        name="lastFmPassword"
-                        render={({ field }) => (
-                          <FormItem className="flex flex-col">
-                            <FormLabel className="text-xs">
-                              Last.fm Password
-                            </FormLabel>
-                            <FormControl>
-                              <Input
-                                type="password"
-                                placeholder="Password"
-                                {...field}
-                              />
-                            </FormControl>
-                            <FormMessage className="text-xs" />
-                          </FormItem>
-                        )}
-                      />
-                    </div>
-
-                    <div className="flex justify-end">
-                      <Button
-                        type="submit"
-                        className="w-fit text-xs"
-                        disabled={lastFmLoading}
-                      >
-                        {lastFmLoading ? (
-                          <>
-                            Connecting <Spinner className="ml-2 h-3.5 w-3.5" />
-                          </>
-                        ) : (
-                          <>Connect to Last.fm</>
-                        )}
-                      </Button>
-                    </div>
-                  </form>
-                </Form>
+                    Create an API account <IconExternalLink size={12} />
+                  </a>
+                </p>
               </div>
-            )}
-          </div>
-        </div>
+
+              <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-3">
+                <div className="flex flex-col gap-1">
+                  <Label className="text-xs">API key</Label>
+                  <Input value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="API key" />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <Label className="text-xs">Shared secret</Label>
+                  <Input
+                    type="password"
+                    value={apiSecret}
+                    onChange={(e) => setApiSecret(e.target.value)}
+                    placeholder={lastFm?.hasLastFmApiSecret ? "•••••••• (saved)" : "Shared secret"}
+                  />
+                </div>
+                <Button
+                  variant="outline"
+                  className="text-xs"
+                  onClick={saveApiCredentials}
+                  disabled={!apiKey.trim() && !apiSecret.trim()}
+                >
+                  Save
+                </Button>
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                {connecting && (
+                  <>
+                    <span className="opacity-50">Approve Wora in the browser window that opened…</span>
+                    <Button variant="outline" className="text-xs" onClick={() => connectAbort.current?.abort()}>
+                      Cancel
+                    </Button>
+                  </>
+                )}
+                <Button className="text-xs" onClick={connect} disabled={!hasCredentials || connecting}>
+                  {connecting ? <Spinner className="h-3.5 w-3.5" /> : <IconBrandLastfm size={14} />}
+                  Connect with Last.fm
+                </Button>
+              </div>
+            </>
+          )}
+        </Card>
       </div>
     </div>
   );

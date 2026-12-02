@@ -1,5 +1,6 @@
 import Image from "next/image";
-import { Button } from "@/components/ui/button";
+import Link from "next/link";
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   IconArrowsShuffle2,
   IconBrandLastfm,
@@ -16,15 +17,17 @@ import {
   IconPlayerSkipForward,
   IconPlus,
   IconRepeat,
+  IconRepeatOnce,
   IconRipple,
   IconVinyl,
   IconVolume,
   IconVolumeOff,
   IconX,
 } from "@tabler/icons-react";
-import React, { memo, useCallback, useEffect, useRef, useState } from "react";
-import { Howl } from "howler";
 import { FixedSizeList as List } from "react-window";
+import AutoSizer from "react-virtualized-auto-sizer";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import {
   Dialog,
@@ -35,23 +38,8 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import Lyrics from "@/components/main/lyrics";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import {
-  convertTime,
-  isSyncedLyrics,
-  parseLyrics,
-  updateDiscordState,
-  useAudioMetadata,
-} from "@/lib/helpers";
-import { Song, usePlayer } from "@/context/playerContext";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import Link from "next/link";
-import { toast } from "sonner";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -61,14 +49,19 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import {
-  initializeLastFMWithSession,
-  scrobbleTrack,
-  updateNowPlaying,
-  isAuthenticated,
-} from "@/lib/lastfm";
-import AutoSizer from "react-virtualized-auto-sizer";
 import ErrorBoundary from "@/components/ErrorBoundary";
+import {
+  convertTime,
+  findLyricIndex,
+  isSyncedLyrics,
+  parseLyrics,
+  updateDiscordState,
+  useAudioMetadata,
+} from "@/lib/helpers";
+import { POSITION_KEY, Song, usePlayer } from "@/context/playerContext";
+import { scrobbleTrack, updateNowPlaying } from "@/lib/lastfm";
+import { AudioEngine, computeGain, type ReplayGainMode } from "@/lib/audioEngine";
+import { coverUrl, fileUrl, formatQuality } from "@/lib/media";
 
 const NotificationToast = ({ success, message }: { success: boolean; message: string }) => (
   <div className="flex w-fit items-center gap-2 text-xs">
@@ -81,170 +74,254 @@ const NotificationToast = ({ success, message }: { success: boolean; message: st
   </div>
 );
 
-function getAlbumCoverUrl(song: Song | undefined): string {
-  const cover = song?.album?.cover;
-  if (!cover) return "/coverArt.png";
-  if (cover.includes("://")) return cover;
-  return `wora://${cover}`;
-}
+const readNumber = (key: string, fallback: number) => {
+  if (typeof window === "undefined") return fallback;
+  const n = parseFloat(localStorage.getItem(key) ?? "");
+  return Number.isFinite(n) ? n : fallback;
+};
 
-const QueuePanel = memo(({ queue, history, currentIndex, onSongSelect }: {
-  queue: Song[];
-  history: Song[];
-  currentIndex: number;
-  onSongSelect: (song: Song) => void;
-}) => {
-  const ITEM_HEIGHT = 80;
+export const REPLAYGAIN_KEY = "wora.replayGain";
+export const readReplayGainMode = (): ReplayGainMode => {
+  if (typeof window === "undefined") return "off";
+  const v = localStorage.getItem(REPLAYGAIN_KEY);
+  return v === "track" || v === "album" ? v : "off";
+};
 
-  const VirtualizedSongListItem = ({ index, style, data }: {
-    index: number;
-    style: React.CSSProperties;
-    data: { songs: Song[]; onSongSelect: (song: Song) => void }
-  }) => {
-    const song = data.songs[index];
+/* ------------------------------------------------------------------------ */
+/* Seek bar: owns the fast-changing position state so the rest of the       */
+/* player doesn't re-render several times per second.                        */
+/* ------------------------------------------------------------------------ */
 
-    return (
-      <div style={style}>
-        <li
-          className="flex w-full items-center gap-4 overflow-hidden cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 rounded-lg p-2 transition-colors"
-          onClick={() => data.onSongSelect(song)}
-        >
-          <div className="relative min-h-14 min-w-14 overflow-hidden rounded-lg shadow-lg">
-            <Image
-              alt={song.name || "Track"}
-              src={getAlbumCoverUrl(song)}
-              fill
-              priority={false}
-              className="object-cover"
-            />
-          </div>
-          <div className="w-4/5 overflow-hidden">
-            <p className="truncate text-sm font-medium">{song.name}</p>
-            <p className="truncate opacity-50">{song.artist}</p>
-          </div>
-        </li>
-      </div>
-    );
-  };
+const SeekBar = memo(({ engine, songId }: { engine: AudioEngine; songId: number | undefined }) => {
+  const [position, setPosition] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [dragValue, setDragValue] = useState<number | null>(null);
 
-  const queueSongs = queue.slice(currentIndex + 1);
-  const historySongs = [...history].reverse();
+  useEffect(() => {
+    setPosition(engine.position);
+    setDuration(engine.duration);
+    const offTime = engine.on("timeupdate", (p, d) => {
+      setPosition(p);
+      setDuration(d);
+    });
+    const offLoaded = engine.on("loaded", (d) => {
+      setDuration(d);
+      setPosition(engine.position);
+    });
+    return () => {
+      offTime();
+      offLoaded();
+    };
+  }, [engine, songId]);
+
+  const shown = dragValue ?? position;
 
   return (
-    <div className="wora-border relative h-full w-full rounded-2xl bg-white/70 backdrop-blur-xl dark:bg-black/70 pointer-events-auto">
-      <div className="h-utility w-full max-w-3xl px-6 pt-6 pointer-events-auto">
-        <Tabs
-          defaultValue="queue"
-          className="flex h-full w-full flex-col gap-4 mask-b-from-70% pointer-events-auto"
-        >
-          <TabsList className="w-full pointer-events-auto">
-            <TabsTrigger value="queue" className="w-full gap-2 cursor-pointer pointer-events-auto">
-              <IconListTree stroke={2} size={15} /> Queue
-            </TabsTrigger>
-            <TabsTrigger value="history" className="w-full gap-2 cursor-pointer pointer-events-auto">
-              <IconClock stroke={2} size={15} /> History
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent
-            value="queue"
-            className="flex-1 min-h-0 pointer-events-auto"
-          >
-            {queueSongs.length > 0 ? (
-              <ErrorBoundary>
-                <AutoSizer>
-                  {({ height, width }) => (
-                    <List
-                      height={height}
-                      width={width}
-                      itemCount={queueSongs.length}
-                      itemSize={ITEM_HEIGHT}
-                      itemData={{ songs: queueSongs, onSongSelect }}
-                      className="no-scrollbar pointer-events-auto"
-                    >
-                      {VirtualizedSongListItem}
-                    </List>
-                  )}
-                </AutoSizer>
-              </ErrorBoundary>
-            ) : (
-              <div className="flex h-40 items-center justify-center text-sm opacity-50 pointer-events-none">
-                Queue is empty
-              </div>
-            )}
-          </TabsContent>
-
-          <TabsContent
-            value="history"
-            className="flex-1 min-h-0 pointer-events-auto"
-          >
-            {historySongs.length > 0 ? (
-              <ErrorBoundary>
-                <AutoSizer>
-                  {({ height, width }) => (
-                    <List
-                      height={height}
-                      width={width}
-                      itemCount={historySongs.length}
-                      overscanCount={5}
-                      itemSize={ITEM_HEIGHT}
-                      itemData={{ songs: historySongs, onSongSelect }}
-                      className="no-scrollbar pointer-events-auto"
-                    >
-                      {VirtualizedSongListItem}
-                    </List>
-                  )}
-                </AutoSizer>
-              </ErrorBoundary>
-            ) : (
-              <div className="flex h-40 items-center justify-center text-sm opacity-50 pointer-events-none">
-                No playback history
-              </div>
-            )}
-          </TabsContent>
-        </Tabs>
-      </div>
+    <div className="relative flex h-full w-96 items-center px-4">
+      <p className="absolute -left-8 tabular-nums">{convertTime(shown)}</p>
+      <Slider
+        value={[shown]}
+        onValueChange={(v) => setDragValue(v[0])}
+        onValueCommit={(v) => {
+          engine.seek(v[0]);
+          setPosition(v[0]);
+          setDragValue(null);
+        }}
+        max={duration || 1}
+        step={0.1}
+        disabled={!duration}
+      />
+      <p className="absolute -right-8 tabular-nums">{convertTime(duration)}</p>
     </div>
   );
 });
+SeekBar.displayName = "SeekBar";
+
+/* ------------------------------------------------------------------------ */
+/* Lyrics overlay: subscribes to position only while visible                 */
+/* ------------------------------------------------------------------------ */
+
+const LyricsPanel = ({ engine, lyrics }: { engine: AudioEngine; lyrics: string }) => {
+  const lines = useMemo(() => parseLyrics(lyrics), [lyrics]);
+  const synced = useMemo(() => isSyncedLyrics(lyrics), [lyrics]);
+  const [index, setIndex] = useState(-1);
+
+  useEffect(() => {
+    if (!synced) return;
+    const update = (p: number) => setIndex(findLyricIndex(lines, p));
+    update(engine.position);
+    return engine.on("timeupdate", (p) => update(p));
+  }, [engine, lines, synced]);
+
+  return (
+    <Lyrics
+      lyrics={lines}
+      currentLyric={index >= 0 ? lines[index] : null}
+      onLyricClick={(time) => synced && engine.seek(time)}
+      isSyncedLyrics={synced}
+    />
+  );
+};
+
+/* ------------------------------------------------------------------------ */
+/* Queue / history panel                                                     */
+/* ------------------------------------------------------------------------ */
+
+const ITEM_HEIGHT = 80;
+
+type RowData = {
+  songs: Song[];
+  onSelect: (index: number) => void;
+  onRemove?: (index: number) => void;
+};
+
+const QueueRow = ({ index, style, data }: { index: number; style: React.CSSProperties; data: RowData }) => {
+  const song = data.songs[index];
+  return (
+    <div style={style}>
+      <li
+        className="group flex w-full cursor-pointer items-center gap-4 overflow-hidden rounded-lg p-2 transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+        onClick={() => data.onSelect(index)}
+      >
+        <div className="relative min-h-14 min-w-14 overflow-hidden rounded-lg shadow-lg">
+          <Image alt={song.name || "Track"} src={coverUrl(song.album?.cover)} fill className="object-cover" />
+        </div>
+        <div className="w-4/5 overflow-hidden">
+          <p className="truncate text-sm font-medium">{song.name}</p>
+          <p className="truncate opacity-50">{song.artist}</p>
+        </div>
+        {data.onRemove && (
+          <button
+            className="opacity-0 transition-opacity group-hover:opacity-50 hover:opacity-100!"
+            title="Remove from queue"
+            onClick={(e) => {
+              e.stopPropagation();
+              data.onRemove!(index);
+            }}
+          >
+            <IconX size={14} stroke={2} />
+          </button>
+        )}
+      </li>
+    </div>
+  );
+};
+
+const QueuePanel = memo(
+  ({
+    queue,
+    history,
+    currentIndex,
+    onJump,
+    onRemove,
+    onPlayFromHistory,
+  }: {
+    queue: Song[];
+    history: Song[];
+    currentIndex: number;
+    onJump: (queueIndex: number) => void;
+    onRemove: (queueIndex: number) => void;
+    onPlayFromHistory: (song: Song) => void;
+  }) => {
+    const upcoming = queue.slice(currentIndex + 1);
+    const recent = useMemo(() => [...history].reverse(), [history]);
+
+    const upcomingData: RowData = {
+      songs: upcoming,
+      onSelect: (i) => onJump(currentIndex + 1 + i),
+      onRemove: (i) => onRemove(currentIndex + 1 + i),
+    };
+    const historyData: RowData = {
+      songs: recent,
+      onSelect: (i) => onPlayFromHistory(recent[i]),
+    };
+
+    return (
+      <div className="wora-border pointer-events-auto relative h-full w-full rounded-2xl bg-white/70 backdrop-blur-xl dark:bg-black/70">
+        <div className="h-utility pointer-events-auto w-full max-w-3xl px-6 pt-6">
+          <Tabs defaultValue="queue" className="pointer-events-auto flex h-full w-full flex-col gap-4 mask-b-from-70%">
+            <TabsList className="pointer-events-auto w-full">
+              <TabsTrigger value="queue" className="pointer-events-auto w-full cursor-pointer gap-2">
+                <IconListTree stroke={2} size={15} /> Queue
+              </TabsTrigger>
+              <TabsTrigger value="history" className="pointer-events-auto w-full cursor-pointer gap-2">
+                <IconClock stroke={2} size={15} /> History
+              </TabsTrigger>
+            </TabsList>
+
+            {(
+              [
+                ["queue", upcomingData, "Queue is empty"],
+                ["history", historyData, "No playback history"],
+              ] as const
+            ).map(([value, data, empty]) => (
+              <TabsContent key={value} value={value} className="pointer-events-auto min-h-0 flex-1">
+                {data.songs.length > 0 ? (
+                  <ErrorBoundary>
+                    <AutoSizer>
+                      {({ height, width }) => (
+                        <List
+                          height={height}
+                          width={width}
+                          itemCount={data.songs.length}
+                          itemSize={ITEM_HEIGHT}
+                          itemData={data}
+                          overscanCount={5}
+                          className="no-scrollbar pointer-events-auto"
+                        >
+                          {QueueRow}
+                        </List>
+                      )}
+                    </AutoSizer>
+                  </ErrorBoundary>
+                ) : (
+                  <div className="pointer-events-none flex h-40 items-center justify-center text-sm opacity-50">
+                    {empty}
+                  </div>
+                )}
+              </TabsContent>
+            ))}
+          </Tabs>
+        </div>
+      </div>
+    );
+  },
+);
+QueuePanel.displayName = "QueuePanel";
+
+/* ------------------------------------------------------------------------ */
+/* Player                                                                    */
+/* ------------------------------------------------------------------------ */
 
 export const Player = () => {
-  // Player state
-  const [seekPosition, setSeekPosition] = useState(0);
-  const [volume, setVolume] = useState(0.5);
-  const [previousVolume, setPreviousVolume] = useState(0.5);
-  const [isMuted, setIsMuted] = useState(false);
-  const [currentLyric, setCurrentLyric] = useState(null);
+  const [isClient, setIsClient] = useState(false);
+  const engine = useMemo(() => (typeof window === "undefined" ? null : new AudioEngine()), []);
+  // Silence this engine if the player unmounts (e.g. dev hot reload).
+  useEffect(() => () => engine?.stop(), [engine]);
+  if (process.env.NODE_ENV !== "production" && typeof window !== "undefined") {
+    (window as any).__woraEngine = engine; // handy for debugging in DevTools
+  }
+
+  const [volume, setVolume] = useState(() => readNumber("wora.volume", 0.7));
+  const [isMuted, setIsMuted] = useState(() =>
+    typeof window !== "undefined" && localStorage.getItem("wora.muted") === "true",
+  );
+  const [replayGainMode, setReplayGainMode] = useState<ReplayGainMode>(() => readReplayGainMode());
   const [showLyrics, setShowLyrics] = useState(false);
   const [showQueue, setShowQueue] = useState(false);
-  const [isFavourite, setIsFavourite] = useState(false);
-  const [playlists, setPlaylists] = useState([]);
-  const [isClient, setIsClient] = useState(false);
-  const [lastFmSettings, setLastFmSettings] = useState({
-    lastFmUsername: null,
-    lastFmSessionKey: null,
-    enableLastFm: false,
-    scrobbleThreshold: 50,
-  });
-  const [lastFmStatus, setLastFmStatus] = useState({
-    isScrobbled: false,
-    isNowPlaying: false,
-    scrobbleTimerStarted: false,
-    error: null,
-    lastFmActive: false,
-  });
-  const scrobbleTimeout = useRef<NodeJS.Timeout | null>(null);
-
-  // References
-  const soundRef = useRef<Howl | null>(null);
-  const seekUpdateInterval = useRef<NodeJS.Timeout | null>(null);
+  const [playlists, setPlaylists] = useState<{ id: number; name: string }[]>([]);
+  const [lastFm, setLastFm] = useState({ enabled: false, threshold: 50 });
+  const [scrobbleState, setScrobbleState] = useState<"idle" | "nowPlaying" | "scrobbled" | "error">("idle");
   const volumeSliderRef = useRef<HTMLDivElement | null>(null);
 
-  // Get player context and song metadata
   const {
     song,
+    playId,
+    autoplay,
+    startAt,
     nextSong,
     previousSong,
+    restartSong,
     queue,
     history,
     currentIndex,
@@ -253,684 +330,419 @@ export const Player = () => {
     toggleShuffle,
     toggleRepeat,
     jumpToSong,
+    removeFromQueue,
+    playNext,
     isPlaying,
     setIsPlaying,
   } = usePlayer();
 
-  const { metadata, lyrics, favourite } = useAudioMetadata(song?.filePath);
+  const { metadata, lyrics, favourite, setFavourite } = useAudioMetadata(song?.filePath);
 
-  // Load Last.fm settings
+  // Latest values for event handlers registered once.
+  const live = useRef({ song, nextSong, previousSong, restartSong, isPlaying });
+  live.current = { song, nextSong, previousSong, restartSong, isPlaying };
+
+  useEffect(() => setIsClient(true), []);
+
+  /* ----------------------------- settings ---------------------------- */
+
   useEffect(() => {
-    const loadLastFmSettings = async () => {
-      try {
-        const settings = await window.ipc.invoke("getLastFmSettings");
-        setLastFmSettings(settings);
+    const loadPlaylists = () =>
+      window.ipc
+        .invoke("getAllPlaylists")
+        .then(setPlaylists)
+        .catch((err) => console.error("Failed to load playlists:", err));
+    loadPlaylists();
 
-        // Initialize Last.fm with session key if available
-        if (settings.lastFmSessionKey && settings.enableLastFm) {
-          initializeLastFMWithSession(
-            settings.lastFmSessionKey,
-            settings.lastFmUsername || "",
-          );
-          setLastFmStatus((prev) => ({ ...prev, lastFmActive: true }));
-          console.log("[Last.fm] Initialized with session key");
-        } else {
-          // Clear Last.fm status if disabled or no session
-          setLastFmStatus((prev) => ({
-            ...prev,
-            lastFmActive: false,
-            isScrobbled: false,
-            isNowPlaying: false,
-          }));
-          console.log("[Last.fm] Disabled or no session key");
-        }
-      } catch (error) {
-        console.error("[Last.fm] Error loading settings:", error);
-      }
-    };
+    const loadLastFm = () =>
+      window.ipc.invoke("getLastFmSettings").then((s) =>
+        setLastFm({ enabled: !!(s?.enableLastFm && s?.lastFmConnected), threshold: s?.scrobbleThreshold || 50 }),
+      );
+    loadLastFm();
+    const offLastFm = window.ipc.on("lastFmSettingsChanged", loadLastFm);
 
-    // Load settings initially
-    loadLastFmSettings();
-
-    // Set up listener for Last.fm settings changes
-    const removeListener = window.ipc.on(
-      "lastFmSettingsChanged",
-      loadLastFmSettings,
-    );
+    const onStorage = () => setReplayGainMode(readReplayGainMode());
+    window.addEventListener("wora:replaygain-changed", onStorage);
 
     return () => {
-      removeListener();
+      offLastFm();
+      window.removeEventListener("wora:replaygain-changed", onStorage);
     };
   }, []);
 
-  // Reset scrobble status when song changes
+  /* ----------------------------- engine I/O -------------------------- */
+
+  const gainFor = useCallback((s: Song | null | undefined) => computeGain(s, replayGainMode), [replayGainMode]);
+
+  // Load a track whenever playback (re)starts.
   useEffect(() => {
-    setLastFmStatus({
-      isScrobbled: false,
-      isNowPlaying: false,
-      scrobbleTimerStarted: false,
-      error: null,
-      lastFmActive: lastFmStatus.lastFmActive,
-    });
-
-    if (scrobbleTimeout.current) {
-      clearInterval(scrobbleTimeout.current);
-      scrobbleTimeout.current = null;
-    }
-  }, [song]);
-
-  // Last.fm scrobble handler
-  const handleScrobble = useCallback(() => {
-    if (
-      !song ||
-      !lastFmSettings.enableLastFm ||
-      lastFmStatus.isScrobbled ||
-      !isAuthenticated()
-    ) {
-      // Skip scrobble checks without verbose logging
+    if (!engine) return;
+    if (!song?.filePath) {
+      engine.stop();
+      setIsPlaying(false);
       return;
     }
+    engine.load(fileUrl(song.filePath), { autoplay, startAt, gain: gainFor(song) });
+    if (!autoplay) setIsPlaying(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [engine, playId]);
 
-    // Clear existing timer if any
-    if (scrobbleTimeout.current) {
-      clearInterval(scrobbleTimeout.current);
-      scrobbleTimeout.current = null;
-    }
+  // Re-apply gain if the mode changes mid-track.
+  useEffect(() => {
+    engine?.setGain(gainFor(song));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [engine, replayGainMode]);
 
-    const scrobbleIfThresholdReached = () => {
-      if (!soundRef.current || lastFmStatus.isScrobbled) return;
+  // Preload the track that will play next.
+  const nextUp = useMemo(() => {
+    if (!song || repeat === "one") return null;
+    if (currentIndex + 1 < queue.length) return queue[currentIndex + 1];
+    if (repeat === "all" && !shuffle) return queue[0] ?? null;
+    return null;
+  }, [song, repeat, shuffle, queue, currentIndex]);
 
-      const duration = soundRef.current.duration();
-      const currentPosition = soundRef.current.seek();
-      const playedPercentage = (currentPosition / duration) * 100;
+  useEffect(() => {
+    engine?.preload(nextUp ? fileUrl(nextUp.filePath) : null, gainFor(nextUp));
+  }, [engine, nextUp, gainFor]);
 
-      // Only log in development
-      if (process.env.NODE_ENV !== "production") {
-        console.log(
-          `[Last.fm] Position: ${playedPercentage.toFixed(1)}%, threshold: ${lastFmSettings.scrobbleThreshold}%`,
-        );
-      }
+  useEffect(() => engine?.setLoop(repeat === "one"), [engine, repeat]);
 
-      if (playedPercentage >= lastFmSettings.scrobbleThreshold) {
-        // Clear the interval immediately to prevent multiple scrobbles
-        if (scrobbleTimeout.current) {
-          clearInterval(scrobbleTimeout.current);
-          scrobbleTimeout.current = null;
+  useEffect(() => {
+    engine?.setVolume(volume);
+    localStorage.setItem("wora.volume", String(volume));
+  }, [engine, volume]);
+
+  useEffect(() => {
+    engine?.setMuted(isMuted);
+    localStorage.setItem("wora.muted", String(isMuted));
+  }, [engine, isMuted]);
+
+  // Engine events -> React state.
+  useEffect(() => {
+    if (!engine) return;
+    let consecutiveErrors = 0;
+    let lastPos = 0;
+
+    const offs = [
+      // Keep Discord's elapsed-time display right after seeks.
+      engine.on("timeupdate", (pos) => {
+        if (Math.abs(pos - lastPos) > 2 && engine.playing) {
+          updateDiscordState(live.current.song, true, pos);
         }
-
-        // Set scrobbled status immediately to prevent race conditions
-        setLastFmStatus((prev) => ({ ...prev, isScrobbled: true }));
-
-        // Minimal logging for production, log to file only for important events
-        try {
-          window.ipc.send("lastfm:log", {
-            level: "info",
-            message: `Scrobbling track: ${song.artist} - ${song.name} (${playedPercentage.toFixed(1)}%)`,
-          });
-        } catch (err) {
-          // Silent error in production
+        lastPos = pos;
+      }),
+      engine.on("play", () => {
+        consecutiveErrors = 0;
+        setIsPlaying(true);
+        updateDiscordState(live.current.song, true, engine.position);
+        if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "playing";
+      }),
+      engine.on("pause", () => {
+        setIsPlaying(false);
+        updateDiscordState(live.current.song, false);
+        if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "paused";
+        savePosition();
+      }),
+      engine.on("ended", () => {
+        live.current.nextSong({ auto: true });
+      }),
+      engine.on("loaded", (duration) => {
+        if ("mediaSession" in navigator && duration) {
+          try {
+            navigator.mediaSession.setPositionState({ duration, position: Math.min(engine.position, duration), playbackRate: 1 });
+          } catch {
+            // ignore
+          }
         }
+      }),
+      engine.on("error", (message) => {
+        const s = live.current.song;
+        setIsPlaying(false);
+        toast(<NotificationToast success={false} message={`Can't play "${s?.name ?? "track"}": ${message}`} />);
+        consecutiveErrors++;
+        // Skip unplayable files, but don't spin through a whole broken queue.
+        if (consecutiveErrors < 3) setTimeout(() => live.current.nextSong(), 800);
+      }),
+    ];
 
-        // Scrobble the track
-        scrobbleTrack(song)
-          .then((success) => {
-            if (!success) {
-              setLastFmStatus((prev) => ({
-                ...prev,
-                error: "Failed to scrobble track",
-                isScrobbled: false, // Reset scrobbled state to allow retrying
-              }));
-            }
-          })
-          .catch((err) => {
-            // Log only the error message, not the entire error object
-            try {
-              window.ipc.send("lastfm:log", {
-                level: "error",
-                message: `Scrobble error: ${err?.message || "Unknown error"}`,
-              });
-            } catch (logErr) {
-              // Silent fail in production
-            }
-
-            setLastFmStatus((prev) => ({
-              ...prev,
-              error: "Error scrobbling track",
-              isScrobbled: false, // Reset scrobbled state to allow retrying
-            }));
-          });
-      }
+    const savePosition = () => {
+      const s = live.current.song;
+      if (s) localStorage.setItem(POSITION_KEY, JSON.stringify({ songId: s.id, position: engine.position }));
     };
-
-    // Set timer to check scrobble threshold
-    const checkInterval = 2000; // Check every 2 seconds
-    scrobbleTimeout.current = setInterval(
-      scrobbleIfThresholdReached,
-      checkInterval,
-    );
+    const saver = setInterval(() => live.current.isPlaying && savePosition(), 5000);
+    window.addEventListener("beforeunload", savePosition);
 
     return () => {
-      if (scrobbleTimeout.current) {
-        clearInterval(scrobbleTimeout.current);
-        scrobbleTimeout.current = null;
-      }
+      offs.forEach((off) => off());
+      clearInterval(saver);
+      window.removeEventListener("beforeunload", savePosition);
     };
-  }, [song, lastFmSettings, lastFmStatus.isScrobbled]);
+  }, [engine, setIsPlaying]);
 
-  // Player control functions - Define handlePlayPause earlier to avoid reference error
+  /* ----------------------------- controls ---------------------------- */
+
   const handlePlayPause = useCallback(() => {
-    if (!soundRef.current) return;
-
-    if (soundRef.current.playing()) {
-      soundRef.current.pause();
-    } else {
-      soundRef.current.play();
+    if (!engine) return;
+    if (!engine.hasSource && live.current.song) {
+      restartSong();
+      return;
     }
-  }, []);
+    engine.toggle();
+  }, [engine, restartSong]);
 
-  const handleSeek = useCallback((value: number[]) => {
-    if (!soundRef.current) return;
+  // Previous restarts the track if we're more than 3s in (standard behaviour).
+  const handlePrevious = useCallback(() => {
+    if (engine && engine.position > 3) {
+      engine.seek(0);
+      return;
+    }
+    previousSong();
+  }, [engine, previousSong]);
 
-    soundRef.current.seek(value[0]);
-    setSeekPosition(value[0]);
-  }, []);
+  const handleNext = useCallback(() => nextSong(), [nextSong]);
 
   const handleVolume = useCallback((value: number[]) => {
-    // Store previous volume before muting (only if not currently muted)
-    if (!isMuted && value[0] > 0.01) {
-      setPreviousVolume(value[0]);
-    }
-
-    setIsMuted(value[0] === 0);
-    setVolume(value[0]);
-  }, [isMuted]);
+    const v = Math.min(1, Math.max(0, value[0]));
+    setVolume(v);
+    setIsMuted(v === 0);
+  }, []);
 
   const toggleMute = useCallback(() => {
-    if (!isMuted) {
-      // Store current volume before muting
-      if (volume > 0.01) {
-        setPreviousVolume(volume);
-      }
+    setIsMuted((m) => {
+      if (m && volume === 0) setVolume(0.5);
+      return !m;
+    });
+  }, [volume]);
 
-      setVolume(0);
-      setIsMuted(true);
-
-      // Directly apply mute to audio
-      if (soundRef.current) {
-        soundRef.current.mute(true);
-      }
-    } else {
-      // Restore previous volume or default to 50%
-      const restoreVolume = previousVolume > 0.05 ? previousVolume : 0.5;
-      setVolume(restoreVolume);
-      setPreviousVolume(restoreVolume); // Update previousVolume to the restored value
-      setIsMuted(false);
-
-      // Directly apply volume and unmute to audio to avoid desync
-      if (soundRef.current) {
-        soundRef.current.volume(restoreVolume);
-        soundRef.current.mute(false);
-      }
-    }
-  }, [isMuted, volume, previousVolume]);
-
-  const handleVolumeWheel = useCallback((event: WheelEvent) => {
-    event.preventDefault();
-    const delta = event.deltaY > 0 ? -0.05 : 0.05; // Scroll down decreases, scroll up increases
-    const newVolume = Math.max(0, Math.min(1, Math.round((volume + delta) * 100) / 100));
-    console.log(`Volume changed: ${newVolume}`);
-    handleVolume([newVolume]);
-  }, [volume, handleVolume]);
-
-  const toggleFavourite = useCallback((id: number) => {
-    if (!id) return;
-
-    window.ipc.send("addToFavourites", id);
-    setIsFavourite((prev) => !prev);
+  const nudgeVolume = useCallback((delta: number) => {
+    setVolume((v) => Math.min(1, Math.max(0, Math.round((v + delta) * 100) / 100)));
+    setIsMuted(false);
   }, []);
 
-  const handleKeyDown = useCallback((event: KeyboardEvent) => {
-    // Only handle keyboard shortcuts if we're not focused on an input element
-    if (event.target instanceof HTMLElement &&
-      ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)) {
-      return;
+  const toggleFavourite = useCallback(async () => {
+    const s = live.current.song;
+    if (!s?.id) return;
+    try {
+      const nowFavourite = await window.ipc.invoke("addToFavourites", s.id);
+      setFavourite(!!nowFavourite);
+    } catch {
+      toast(<NotificationToast success={false} message="Couldn't update Favourites" />);
     }
+  }, [setFavourite]);
 
-    // Spacebar for play/pause (prevent page scroll)
-    if (event.code === 'Space') {
-      event.preventDefault();
-      handlePlayPause();
-      return;
-    }
+  const addSongToPlaylist = useCallback((playlistId: number, songId: number) => {
+    window.ipc
+      .invoke("addSongToPlaylist", { playlistId, songId })
+      .then((added) =>
+        toast(
+          <NotificationToast
+            success={added === true}
+            message={added === true ? "Song added to playlist" : "Song already exists in playlist"}
+          />,
+        ),
+      )
+      .catch(() => toast(<NotificationToast success={false} message="Failed to add song to playlist" />));
+  }, []);
 
-    // Like/Dislike Song: Alt + Shift + B
-    if (event.altKey && event.shiftKey && event.code === 'KeyB') {
-      // No preventDefault needed for this combo
-      if (song?.id) {
-        toggleFavourite(song.id);
+  const playFromHistory = useCallback(
+    (s: Song) => {
+      const idx = queue.findIndex((q, i) => q.id === s.id && i !== currentIndex);
+      if (idx >= 0) jumpToSong(idx);
+      else {
+        playNext(s);
+        nextSong();
       }
-      return;
-    }
-
-    // Shuffle: Alt + S (Mac) | Ctrl/Cmd + S (Windows)
-    if (((event.altKey && navigator.platform.includes('Mac')) ||
-      (event.ctrlKey && !navigator.platform.includes('Mac'))) &&
-      event.code === 'KeyS') {
-      event.preventDefault(); // Prevent browser save dialog
-      toggleShuffle();
-      return;
-    }
-
-    // Repeat: Alt + R (Mac) | Ctrl/Cmd + R (Windows)
-    if (((event.altKey && navigator.platform.includes('Mac')) ||
-      (event.ctrlKey && !navigator.platform.includes('Mac'))) &&
-      event.code === 'KeyR') {
-      event.preventDefault(); // Prevent browser refresh
-      toggleRepeat();
-      return;
-    }
-
-    // Mute/Unmute: M
-    if (event.code === 'KeyM') {
-      // No preventDefault needed for M key
-      toggleMute();
-      return;
-    }
-
-    // Go to Previous: Up Arrow
-    if (event.code === 'ArrowUp') {
-      event.preventDefault(); // Prevent page scroll
-      previousSong();
-      return;
-    }
-
-    // Go to Next: Down Arrow
-    if (event.code === 'ArrowDown') {
-      event.preventDefault(); // Prevent page scroll
-      nextSong();
-      return;
-    }
-  }, [handlePlayPause, song, toggleFavourite, toggleShuffle, toggleRepeat, toggleMute, previousSong, nextSong]);
-
-  const handleLyricClick = useCallback((time: number) => {
-    if (!soundRef.current) return;
-
-    soundRef.current.seek(time);
-    setSeekPosition(time);
-  }, []);
-
-  const toggleLyrics = useCallback(() => {
-    setShowLyrics((prev) => !prev);
-  }, []);
-
-  const toggleQueue = useCallback(() => {
-    setShowQueue((prev) => !prev);
-  }, []);
-
-  const addSongToPlaylist = useCallback(
-    (playlistId: number, songId: number) => {
-      window.ipc
-        .invoke("addSongToPlaylist", { playlistId, songId })
-        .then((response) => {
-          toast(
-            <NotificationToast
-              success={response === true}
-              message={
-                response === true
-                  ? "Song added to playlist"
-                  : "Song already exists in playlist"
-              }
-            />,
-          );
-        })
-        .catch(() => {
-          toast(
-            <NotificationToast
-              success={false}
-              message="Failed to add song to playlist"
-            />,
-          );
-        });
     },
-    [],
+    [queue, currentIndex, jumpToSong, playNext, nextSong],
   );
 
-  const handleSongSelect = useCallback((selectedSong: Song) => {
-    // Find the song in the current queue and jump to it
-    const songIndex = queue.findIndex(song => song.id === selectedSong.id);
-    if (songIndex !== -1) {
-      // Use the jumpToSong function which preserves history
-      jumpToSong(songIndex);
-    }
-  }, [queue, jumpToSong]);
+  /* ---------------------------- keyboard ----------------------------- */
 
-  // Enable client-side rendering
   useEffect(() => {
-    setIsClient(true);
-
-    // Load playlists once on component mount
-    window.ipc
-      .invoke("getAllPlaylists")
-      .then(setPlaylists)
-      .catch((err) => console.error("Failed to load playlists:", err));
-
-    // Clean up on unmount
-    return () => {
-      if (seekUpdateInterval.current) {
-        clearInterval(seekUpdateInterval.current);
+    const isMac = navigator.platform.includes("Mac");
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (
+        target &&
+        (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable)
+      ) {
+        return;
       }
+      const mod = isMac ? event.metaKey : event.ctrlKey;
 
-      if (scrobbleTimeout.current) {
-        clearInterval(scrobbleTimeout.current);
+      if (event.code === "Space") {
+        // Let focused buttons handle Space themselves.
+        if (target?.tagName === "BUTTON" || target?.getAttribute("role") === "slider") return;
+        event.preventDefault();
+        handlePlayPause();
+      } else if (mod && event.code === "ArrowRight") {
+        event.preventDefault();
+        handleNext();
+      } else if (mod && event.code === "ArrowLeft") {
+        event.preventDefault();
+        handlePrevious();
+      } else if (mod && event.code === "ArrowUp") {
+        event.preventDefault();
+        nudgeVolume(0.05);
+      } else if (mod && event.code === "ArrowDown") {
+        event.preventDefault();
+        nudgeVolume(-0.05);
+      } else if (!mod && !event.altKey && event.code === "ArrowRight" && engine?.hasSource) {
+        if (target?.getAttribute("role") === "slider") return;
+        engine.seek(engine.position + 5);
+      } else if (!mod && !event.altKey && event.code === "ArrowLeft" && engine?.hasSource) {
+        if (target?.getAttribute("role") === "slider") return;
+        engine.seek(engine.position - 5);
+      } else if (event.altKey && event.shiftKey && event.code === "KeyB") {
+        toggleFavourite();
+      } else if (((event.altKey && isMac) || (event.ctrlKey && !isMac)) && event.code === "KeyS") {
+        event.preventDefault();
+        toggleShuffle();
+      } else if (((event.altKey && isMac) || (event.ctrlKey && !isMac)) && event.code === "KeyR") {
+        event.preventDefault();
+        toggleRepeat();
+      } else if (event.code === "KeyM" && !mod && !event.altKey) {
+        toggleMute();
       }
     };
-  }, []);
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [engine, handlePlayPause, handleNext, handlePrevious, nudgeVolume, toggleFavourite, toggleShuffle, toggleRepeat, toggleMute]);
 
-  // Setup volume slider wheel event
+  // Volume slider: mouse wheel support.
   useEffect(() => {
-    const volumeSlider = volumeSliderRef.current;
-    if (!volumeSlider) return;
-
-    volumeSlider.addEventListener('wheel', handleVolumeWheel, { passive: false });
-
-    return () => {
-      volumeSlider.removeEventListener('wheel', handleVolumeWheel);
+    const el = volumeSliderRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      nudgeVolume(e.deltaY > 0 ? -0.05 : 0.05);
     };
-  }, [handleVolumeWheel]);
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [nudgeVolume, isClient]);
+
+  /* -------------------------- media session -------------------------- */
 
   useEffect(() => {
-    document.addEventListener('keydown', handleKeyDown);
+    if (!("mediaSession" in navigator) || !engine) return;
+    const ms = navigator.mediaSession;
+    ms.setActionHandler("play", () => engine.play());
+    ms.setActionHandler("pause", () => engine.pause());
+    ms.setActionHandler("previoustrack", () => handlePrevious());
+    ms.setActionHandler("nexttrack", () => live.current.nextSong());
+    ms.setActionHandler("seekbackward", (d) => engine.seek(engine.position - (d.seekOffset || 10)));
+    ms.setActionHandler("seekforward", (d) => engine.seek(engine.position + (d.seekOffset || 10)));
+    ms.setActionHandler("seekto", (d) => d.seekTime != null && engine.seek(d.seekTime));
 
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [handleKeyDown]);
-
-  // Update favorite status when song changes
-  useEffect(() => {
-    if (song) {
-      setIsFavourite(favourite);
-    }
-  }, [song, favourite]);
-
-  // Reset scrobble status when song changes
-  useEffect(() => {
-    setLastFmStatus({
-      isScrobbled: false,
-      isNowPlaying: false,
-      scrobbleTimerStarted: false,
-      error: null,
-      lastFmActive: lastFmStatus.lastFmActive,
+    const offTray = window.ipc.on("media-control", (command) => {
+      if (command === "play-pause") handlePlayPause();
+      else if (command === "previous") handlePrevious();
+      else if (command === "next") live.current.nextSong();
     });
+    return () => offTray();
+  }, [engine, handlePlayPause, handlePrevious]);
 
-    if (scrobbleTimeout.current) {
-      clearInterval(scrobbleTimeout.current);
-    }
+  useEffect(() => {
+    if (!("mediaSession" in navigator) || !song) return;
+    let cancelled = false;
+
+    const setMeta = (artwork?: string) => {
+      if (cancelled) return;
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: song.name || "Unknown Title",
+        artist: song.artist || "Unknown Artist",
+        album: song.album?.name || "Unknown Album",
+        artwork: artwork ? [{ src: artwork }] : [],
+      });
+    };
+    setMeta();
+
+    // The OS can't fetch wora:// URLs, so hand it a data URL.
+    fetch(coverUrl(song.album?.cover))
+      .then((r) => r.blob())
+      .then(
+        (blob) =>
+          new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(reader.result as string);
+            reader.readAsDataURL(blob);
+          }),
+      )
+      .then(setMeta)
+      .catch(() => undefined);
+
+    return () => {
+      cancelled = true;
+    };
   }, [song]);
 
-  // Start scrobble timer when playing
+  /* ----------------------------- Last.fm ----------------------------- */
+
+  // Scrobble rules (Last.fm spec): track longer than 30s, played for at least
+  // half its length or 4 minutes, whichever comes first. We count actual
+  // listening time, so seeking ahead doesn't trigger a scrobble.
   useEffect(() => {
-    if (
-      isPlaying &&
-      song &&
-      lastFmSettings.enableLastFm &&
-      !lastFmStatus.scrobbleTimerStarted &&
-      isAuthenticated()
-    ) {
-      // Send now playing update to Last.fm
-      console.log("[Last.fm] Sending now playing update");
-      updateNowPlaying(song)
-        .then((success) => {
-          setLastFmStatus((prev) => ({
-            ...prev,
-            isNowPlaying: success,
-            scrobbleTimerStarted: true,
-            error: success ? null : "Failed to update now playing",
-          }));
-          console.log("[Last.fm] Now playing update success:", success);
-        })
-        .catch((err) => {
-          console.error("[Last.fm] Now playing error:", err);
-          setLastFmStatus((prev) => ({
-            ...prev,
-            error: "Error updating now playing",
-          }));
-        });
+    setScrobbleState("idle");
+    if (!engine || !song || !lastFm.enabled) return;
 
-      // Start scrobble timer
-      handleScrobble();
-    }
-  }, [
-    isPlaying,
-    song,
-    lastFmSettings,
-    lastFmStatus.scrobbleTimerStarted,
-    handleScrobble,
-  ]);
+    const current = song;
+    let listened = 0;
+    let lastPos: number | null = null;
+    let startedAt: number | null = null;
+    let done = false;
+    let announced = false;
 
-  // Initialize or update audio when song changes
-  useEffect(() => {
-    // Clean up previous audio and intervals
-    if (soundRef.current) {
-      soundRef.current.unload();
+    const duration = current.duration || 0;
+    const target = Math.min(duration * (lastFm.threshold / 100), 240);
+
+    const offPlay = engine.on("play", () => {
+      if (startedAt == null) startedAt = Math.floor(Date.now() / 1000);
+      if (!announced) {
+        announced = true;
+        updateNowPlaying(current).then((ok) => ok && !done && setScrobbleState("nowPlaying"));
+      }
+    });
+    if (engine.playing && startedAt == null) {
+      startedAt = Math.floor(Date.now() / 1000);
+      announced = true;
+      updateNowPlaying(current).then((ok) => ok && !done && setScrobbleState("nowPlaying"));
     }
 
-    if (seekUpdateInterval.current) {
-      clearInterval(seekUpdateInterval.current);
-    }
+    const offTime = engine.on("timeupdate", (pos) => {
+      if (lastPos != null) {
+        const delta = pos - lastPos;
+        if (delta > 0 && delta < 2) listened += delta;
+      }
+      lastPos = pos;
 
-    // Reset seek position immediately when song changes
-    setSeekPosition(0);
-
-    // No song to play, exit early
-    if (!song?.filePath) return;
-
-    // Create new Howl instance
-    const sound = new Howl({
-      src: [`wora://${encodeURIComponent(song.filePath)}`],
-      format: [song.filePath.split(".").pop()],
-      html5: true,
-      autoplay: true,
-      preload: true,
-      volume: isMuted ? 0 : volume,
-      onload: () => {
-        setSeekPosition(0);
-        setIsPlaying(true);
-        updateDiscordState(1, song);
-        window.ipc.send("update-window", [true, song?.artist, song?.name]);
-      },
-      onloaderror: (error) => {
-        console.error("Error loading audio:", error);
-        setIsPlaying(false);
-        toast(
-          <NotificationToast success={false} message="Failed to load audio" />,
+      if (!done && duration > 30 && listened >= target) {
+        done = true;
+        scrobbleTrack(current, startedAt ?? Math.floor(Date.now() / 1000)).then((ok) =>
+          setScrobbleState(ok ? "scrobbled" : "error"),
         );
-      },
-      onend: () => {
-        setIsPlaying(false);
-        window.ipc.send("update-window", [false, null, null]);
-        if (!repeat) {
-          nextSong();
-        }
-      },
-      onplay: () => {
-        setIsPlaying(true);
-        window.ipc.send("update-window", [true, song?.artist, song?.name]);
-      },
-      onpause: () => {
-        setIsPlaying(false);
-        window.ipc.send("update-window", [false, false, false]);
-      },
+      }
     });
 
-    soundRef.current = sound;
-
-    // Set up seek position updater
-    seekUpdateInterval.current = setInterval(() => {
-      if (sound.playing()) {
-        setSeekPosition(sound.seek());
-      }
-    }, 100);
-
-    // Clean up on unmount or when song changes
     return () => {
-      sound.unload();
-      if (seekUpdateInterval.current) {
-        clearInterval(seekUpdateInterval.current);
-      }
+      offPlay();
+      offTime();
     };
-  }, [song, nextSong]); // Removed volume and isMuted from dependencies
+  }, [engine, playId, song, lastFm.enabled, lastFm.threshold]);
 
-  // Handle lyrics updates
-  useEffect(() => {
-    if (!lyrics || !song || !isPlaying) return;
+  /* ------------------------------ render ----------------------------- */
 
-    // Only parse lyrics if they exist and are synced
-    if (!isSyncedLyrics(lyrics)) return;
+  const quality = song ? formatQuality(song) : null;
+  const format = metadata?.format;
+  const formatLine = format?.lossless
+    ? `Lossless [${format.bitsPerSample ?? "?"}/${((format.sampleRate || 0) / 1000).toFixed(1)}kHz]`
+    : format
+      ? `Lossy${format.bitrate ? ` [${Math.round(format.bitrate / 1000)} kbps]` : ""}`
+      : quality || "Unknown";
 
-    const parsedLyrics = parseLyrics(lyrics);
-    let lyricUpdateInterval: NodeJS.Timeout;
-
-    const updateCurrentLyric = () => {
-      if (!soundRef.current?.playing()) return;
-
-      const currentSeek = soundRef.current.seek();
-      const currentLyricLine = parsedLyrics.find((line, index) => {
-        const nextLine = parsedLyrics[index + 1];
-        return (
-          currentSeek >= line.time && (!nextLine || currentSeek < nextLine.time)
-        );
-      });
-
-      setCurrentLyric(currentLyricLine || null);
-    };
-
-    // Update lyrics less frequently than seek position (better performance)
-    lyricUpdateInterval = setInterval(updateCurrentLyric, 500);
-
-    return () => clearInterval(lyricUpdateInterval);
-  }, [song, lyrics, isPlaying]);
-
-  // Setup MediaSession API for media controls
-  useEffect(() => {
-    if (!song || !("mediaSession" in navigator)) return;
-
-    const updateMediaSessionMetadata = async () => {
-      if ("mediaSession" in navigator && song) {
-        const toDataURL = (
-          url: string,
-          callback: (dataUrl: string) => void,
-        ) => {
-          const xhr = new XMLHttpRequest();
-          xhr.onload = () => {
-            const reader = new FileReader();
-            reader.onloadend = () => callback(reader.result as string);
-            reader.readAsDataURL(xhr.response);
-          };
-          xhr.open("GET", url);
-          xhr.responseType = "blob";
-          xhr.send();
-        };
-
-        const coverUrl = song.album?.cover
-          ? song.album.cover.startsWith("/") || song.album.cover.includes("://")
-            ? song.album.cover
-            : `wora://${song.album.cover}`
-          : "/coverArt.png";
-
-        toDataURL(coverUrl, (dataUrl) => {
-          navigator.mediaSession.metadata = new MediaMetadata({
-            title: song?.name || "Unknown Title",
-            artist: song?.artist || "Unknown Artist",
-            album: song?.album?.name || "Unknown Album",
-            artwork: [{ src: dataUrl }],
-          });
-
-          // Set application name for Windows Media Controller
-          if ("mediaSession" in navigator) {
-            // @ts-ignore - applicationName is not in the official type definitions but works in Windows
-            navigator.mediaSession.metadata.applicationName = "Wora";
-          }
-
-          navigator.mediaSession.setActionHandler("play", handlePlayPause);
-          navigator.mediaSession.setActionHandler("pause", handlePlayPause);
-          navigator.mediaSession.setActionHandler(
-            "previoustrack",
-            previousSong,
-          );
-          navigator.mediaSession.setActionHandler("nexttrack", nextSong);
-          navigator.mediaSession.setActionHandler("seekbackward", () => {
-            if (soundRef.current) {
-              soundRef.current.seek(Math.max(0, soundRef.current.seek() - 10));
-            }
-          });
-          navigator.mediaSession.setActionHandler("seekforward", () => {
-            if (soundRef.current) {
-              soundRef.current.seek(
-                Math.min(
-                  soundRef.current.duration(),
-                  soundRef.current.seek() + 10,
-                ),
-              );
-            }
-          });
-        });
-      }
-    };
-
-    updateMediaSessionMetadata();
-
-    const removeMediaControlListener = window.ipc.on(
-      "media-control",
-      (command) => {
-        switch (command) {
-          case "play-pause":
-            handlePlayPause();
-            break;
-          case "previous":
-            previousSong();
-            break;
-          case "next":
-            nextSong();
-            break;
-          default:
-            break;
-        }
-      },
-    );
-
-    return () => {
-      removeMediaControlListener();
-    };
-  }, [song, previousSong, nextSong]);
-
-  // Apply volume and mute settings when they change
-  useEffect(() => {
-    if (!soundRef.current) return;
-
-    // When unmuting, set volume first, then unmute
-    if (!isMuted) {
-      soundRef.current.volume(volume);
-      soundRef.current.mute(false);
-    } else {
-      soundRef.current.mute(true);
-    }
-  }, [volume, isMuted]);
-
-  // Apply repeat setting when it changes
-  useEffect(() => {
-    if (soundRef.current) {
-      soundRef.current.loop(repeat);
-    }
-  }, [repeat]);
-
-  // Server-side rendering placeholder
-  if (!isClient) {
+  if (!isClient || !engine) {
     return (
       <div className="wora-border h-28 w-full overflow-hidden rounded-2xl p-6">
-        <div className="relative flex h-full w-full items-center">
-          {/* Empty placeholder to prevent hydration errors */}
-        </div>
+        <div className="relative flex h-full w-full items-center" />
       </div>
     );
   }
@@ -938,18 +750,20 @@ export const Player = () => {
   return (
     <div>
       <div className="absolute top-0 right-0 w-full">
-        {showLyrics && lyrics && (
-          <Lyrics
-            lyrics={parseLyrics(lyrics)}
-            currentLyric={currentLyric}
-            onLyricClick={handleLyricClick}
-            isSyncedLyrics={isSyncedLyrics(lyrics)}
-          />
-        )}
+        {showLyrics && lyrics && <LyricsPanel engine={engine} lyrics={lyrics} />}
       </div>
 
       <div className="!absolute top-0 right-0 w-96">
-        {showQueue && <QueuePanel queue={queue} history={history} currentIndex={currentIndex} onSongSelect={handleSongSelect} />}
+        {showQueue && (
+          <QueuePanel
+            queue={queue}
+            history={history}
+            currentIndex={currentIndex}
+            onJump={jumpToSong}
+            onRemove={removeFromQueue}
+            onPlayFromHistory={playFromHistory}
+          />
+        )}
       </div>
 
       <div className="wora-border h-28 w-full overflow-hidden rounded-2xl p-6">
@@ -959,28 +773,27 @@ export const Player = () => {
               {song ? (
                 <ContextMenu>
                   <ContextMenuTrigger>
-                    <Link
-                      href={song.album?.id ? `/albums/${song.album.id}` : "#"}
-                    >
+                    <Link href={song.album?.id ? `/albums/${song.album.id}` : "#"}>
                       <div className="relative min-h-17 min-w-17 overflow-hidden rounded-lg shadow-lg transition">
                         <Image
                           alt="Album Cover"
-                          src={`wora://${song?.album.cover}`}
+                          src={coverUrl(song.album?.cover)}
                           fill
-                          priority={true}
+                          priority
                           className="object-cover object-center"
                         />
                       </div>
                     </Link>
                   </ContextMenuTrigger>
-
                   <ContextMenuContent className="w-64">
-                    <Link href={`/albums/${song.album?.id}`}>
-                      <ContextMenuItem className="flex items-center gap-2">
-                        <IconVinyl stroke={2} size={14} />
-                        Go to Album
-                      </ContextMenuItem>
-                    </Link>
+                    {song.album?.id && (
+                      <Link href={`/albums/${song.album.id}`}>
+                        <ContextMenuItem className="flex items-center gap-2">
+                          <IconVinyl stroke={2} size={14} />
+                          Go to Album
+                        </ContextMenuItem>
+                      </Link>
+                    )}
                     <ContextMenuSub>
                       <ContextMenuSubTrigger className="flex items-center gap-2">
                         <IconPlus stroke={2} size={14} />
@@ -988,12 +801,7 @@ export const Player = () => {
                       </ContextMenuSubTrigger>
                       <ContextMenuSubContent className="w-52">
                         {playlists.map((playlist) => (
-                          <ContextMenuItem
-                            key={playlist.id}
-                            onClick={() =>
-                              addSongToPlaylist(playlist.id, song.id)
-                            }
-                          >
+                          <ContextMenuItem key={playlist.id} onClick={() => addSongToPlaylist(playlist.id, song.id)}>
                             <p className="w-full truncate">{playlist.name}</p>
                           </ContextMenuItem>
                         ))}
@@ -1003,25 +811,13 @@ export const Player = () => {
                 </ContextMenu>
               ) : (
                 <div className="relative min-h-17 min-w-17 overflow-hidden rounded-lg shadow-lg">
-                  <Image
-                    alt="Album Cover"
-                    src="/coverArt.png"
-                    fill
-                    priority={true}
-                    className="object-cover"
-                  />
+                  <Image alt="Album Cover" src="/coverArt.png" fill priority className="object-cover" />
                 </div>
               )}
 
-              <div className="w-full">
-                <p className="truncate text-sm font-medium">
-                  {song ? song.name : "Echoes of Emptiness"}
-                </p>
-                <Link
-                  href={
-                    song ? `/artists/${encodeURIComponent(song.artist)}` : "#"
-                  }
-                >
+              <div className="w-full overflow-hidden">
+                <p className="truncate text-sm font-medium">{song ? song.name : "Echoes of Emptiness"}</p>
+                <Link href={song ? `/artists/${encodeURIComponent(song.artist)}` : "#"}>
                   <p className="cursor-pointer truncate opacity-50 hover:underline hover:opacity-80">
                     {song ? song.artist : "The Void Ensemble"}
                   </p>
@@ -1031,191 +827,131 @@ export const Player = () => {
 
             <div className="absolute right-0 left-0 mx-auto flex h-full w-2/4 flex-col items-center justify-between gap-4">
               <div className="flex h-full w-full items-center justify-center gap-8">
-                {metadata?.format?.lossless && (
+                {(format?.lossless || song?.lossless) && (
                   <div className="flex">
                     <Tooltip delayDuration={0}>
                       <TooltipTrigger>
-                        <IconRipple
-                          stroke={2}
-                          className="w-3.5 cursor-pointer"
-                        />
+                        <IconRipple stroke={2} className="w-3.5 cursor-pointer" />
                       </TooltipTrigger>
                       <TooltipContent side="left" sideOffset={25}>
-                        Lossless [{metadata.format.bitsPerSample}/
-                        {(metadata.format.sampleRate / 1000).toFixed(1)}kHz]
+                        {format?.lossless
+                          ? `Lossless [${format.bitsPerSample ?? "?"}/${((format.sampleRate || 0) / 1000).toFixed(1)}kHz]`
+                          : `Lossless${quality ? ` [${quality}]` : ""}`}
                       </TooltipContent>
                     </Tooltip>
                   </div>
                 )}
-                <Button
-                  variant="ghost"
-                  onClick={toggleShuffle}
-                  className="relative opacity-100!"
-                >
+
+                <Button variant="ghost" onClick={toggleShuffle} className="relative opacity-100!" title="Shuffle">
                   {!shuffle ? (
-                    <IconArrowsShuffle2
-                      stroke={2}
-                      size={16}
-                      className="wora-transition opacity-30! hover:opacity-100!"
-                    />
+                    <IconArrowsShuffle2 stroke={2} size={16} className="wora-transition opacity-30! hover:opacity-100!" />
                   ) : (
                     <div>
                       <IconArrowsShuffle2 stroke={2} size={16} />
-                      <div className="absolute -top-2 right-0 left-0 mx-auto h-[1.5px] w-2/3 rounded-full bg-black dark:bg-white"></div>
+                      <div className="absolute -top-2 right-0 left-0 mx-auto h-[1.5px] w-2/3 rounded-full bg-black dark:bg-white" />
                     </div>
                   )}
                 </Button>
 
-                <Button variant="ghost" onClick={previousSong}>
-                  <IconPlayerSkipBack
-                    stroke={2}
-                    className="fill-black dark:fill-white"
-                    size={15}
-                  />
+                <Button variant="ghost" onClick={handlePrevious} title="Previous">
+                  <IconPlayerSkipBack stroke={2} className="fill-black dark:fill-white" size={15} />
                 </Button>
 
-                <Button variant="ghost" onClick={handlePlayPause}>
+                <Button variant="ghost" onClick={handlePlayPause} disabled={!song} title={isPlaying ? "Pause" : "Play"}>
                   {!isPlaying ? (
-                    <IconPlayerPlay
-                      stroke={2}
-                      className="h-6 w-6 fill-black dark:fill-white"
-                    />
+                    <IconPlayerPlay stroke={2} className="h-6 w-6 fill-black dark:fill-white" />
                   ) : (
-                    <IconPlayerPause
-                      stroke={2}
-                      className="h-6 w-6 fill-black dark:fill-white"
-                    />
+                    <IconPlayerPause stroke={2} className="h-6 w-6 fill-black dark:fill-white" />
                   )}
                 </Button>
 
-                <Button variant="ghost" onClick={nextSong}>
-                  <IconPlayerSkipForward
-                    stroke={2}
-                    className="h-4 w-4 fill-black dark:fill-white"
-                  />
+                <Button variant="ghost" onClick={handleNext} title="Next">
+                  <IconPlayerSkipForward stroke={2} className="h-4 w-4 fill-black dark:fill-white" />
                 </Button>
 
                 <Button
                   variant="ghost"
                   onClick={toggleRepeat}
                   className="relative opacity-100!"
+                  title={repeat === "off" ? "Repeat: off" : repeat === "all" ? "Repeat: all" : "Repeat: one"}
                 >
-                  {!repeat ? (
-                    <IconRepeat
-                      stroke={2}
-                      size={15}
-                      className="wora-transition opacity-30! hover:opacity-100!"
-                    />
+                  {repeat === "off" ? (
+                    <IconRepeat stroke={2} size={15} className="wora-transition opacity-30! hover:opacity-100!" />
                   ) : (
                     <div>
-                      <IconRepeat stroke={2} size={15} />
-                      <div className="absolute -top-2 right-0 left-0 mx-auto h-[1.5px] w-2/3 rounded-full bg-black dark:bg-white"></div>
+                      {repeat === "one" ? <IconRepeatOnce stroke={2} size={15} /> : <IconRepeat stroke={2} size={15} />}
+                      <div className="absolute -top-2 right-0 left-0 mx-auto h-[1.5px] w-2/3 rounded-full bg-black dark:bg-white" />
                     </div>
                   )}
                 </Button>
 
-                {lastFmSettings.enableLastFm &&
-                  lastFmSettings.lastFmSessionKey &&
-                  lastFmStatus.lastFmActive && (
-                    <div className="absolute left-28">
-                      <Tooltip delayDuration={0}>
-                        <TooltipTrigger>
-                          <IconBrandLastfm
-                            stroke={2}
-                            size={14}
-                            className={`w-3.5 text-red-500 ${lastFmStatus.isScrobbled ? "" : lastFmStatus.isNowPlaying ? "animate-pulse" : "opacity-30"}`}
-                          />
-                        </TooltipTrigger>
-                        <TooltipContent side="left" sideOffset={25}>
-                          {lastFmStatus.error ? (
-                            <p className="text-red-500">
-                              Error: {lastFmStatus.error}
-                            </p>
-                          ) : lastFmStatus.isScrobbled ? (
-                            <p>Scrobbled to Last.fm</p>
-                          ) : lastFmStatus.isNowPlaying ? (
-                            <p>
-                              Now playing on Last.fm
-                              <br />
-                              Will scrobble at{" "}
-                              {lastFmSettings.scrobbleThreshold}%
-                            </p>
-                          ) : (
-                            <p>
-                              Will scrobble at{" "}
-                              {lastFmSettings.scrobbleThreshold}%
-                            </p>
-                          )}
-                        </TooltipContent>
-                      </Tooltip>
-                    </div>
-                  )}
+                {lastFm.enabled && (
+                  <div className="absolute left-28">
+                    <Tooltip delayDuration={0}>
+                      <TooltipTrigger>
+                        <IconBrandLastfm
+                          stroke={2}
+                          size={14}
+                          className={`w-3.5 text-red-500 ${
+                            scrobbleState === "scrobbled"
+                              ? ""
+                              : scrobbleState === "nowPlaying"
+                                ? "animate-pulse"
+                                : "opacity-30"
+                          }`}
+                        />
+                      </TooltipTrigger>
+                      <TooltipContent side="left" sideOffset={25}>
+                        {scrobbleState === "error" ? (
+                          <p className="text-red-500">Scrobble failed (will retry)</p>
+                        ) : scrobbleState === "scrobbled" ? (
+                          <p>Scrobbled to Last.fm</p>
+                        ) : (
+                          <p>
+                            {scrobbleState === "nowPlaying" ? "Now playing on Last.fm. " : ""}
+                            Scrobbles after {lastFm.threshold}% (max 4 min)
+                          </p>
+                        )}
+                      </TooltipContent>
+                    </Tooltip>
+                  </div>
+                )}
 
                 <div className="flex">
                   <Tooltip delayDuration={0}>
                     <TooltipTrigger asChild>
                       <Button
                         variant="ghost"
-                        className="opacity-100! flex justify-center items-center"
-                        onClick={() => toggleFavourite(song?.id)}
+                        className="flex items-center justify-center opacity-100!"
+                        onClick={toggleFavourite}
                         disabled={!song}
                       >
-                        <IconHeart
-                          stroke={2}
-                          className={`w-3.5 text-red-500 ${isFavourite ? "fill-red-500" : "fill-none"}`}
-                        />
+                        <IconHeart stroke={2} className={`w-3.5 text-red-500 ${favourite ? "fill-red-500" : "fill-none"}`} />
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent side="right" sideOffset={25}>
-                      <p>
-                        {!isFavourite
-                          ? "Add to Favorites"
-                          : "Remove from Favorites"}
-                      </p>
+                      <p>{!favourite ? "Add to Favorites" : "Remove from Favorites"}</p>
                     </TooltipContent>
                   </Tooltip>
                 </div>
               </div>
 
-              <div className="relative flex h-full w-96 items-center px-4">
-                <p className="absolute -left-8">{convertTime(seekPosition)}</p>
-                <Slider
-                  value={[seekPosition]}
-                  onValueChange={handleSeek}
-                  max={soundRef.current?.duration() || 0}
-                  step={0.01}
-                />
-                <p className="absolute -right-8">
-                  {convertTime(soundRef.current?.duration() || 0)}
-                </p>
-              </div>
+              <SeekBar engine={engine} songId={song?.id} />
             </div>
 
             <div className="absolute right-0 flex w-1/4 items-center justify-end gap-10">
               <div className="flex items-center gap-4">
-                <Button
-                  variant="ghost"
-                  onClick={toggleMute}
-                  className="opacity-100!"
-                >
+                <Button variant="ghost" onClick={toggleMute} className="opacity-100!" title={isMuted ? "Unmute" : "Mute"}>
                   {!isMuted ? (
-                    <IconVolume
-                      stroke={2}
-                      size={17.5}
-                      className="wora-transition opacity-30! hover:opacity-100!"
-                    />
+                    <IconVolume stroke={2} size={17.5} className="wora-transition opacity-30! hover:opacity-100!" />
                   ) : (
-                    <IconVolumeOff
-                      stroke={2}
-                      size={17.5}
-                      className="wora-transition opacity-30! hover:opacity-100!"
-                    />
+                    <IconVolumeOff stroke={2} size={17.5} className="wora-transition opacity-30! hover:opacity-100!" />
                   )}
                 </Button>
                 <Slider
                   ref={volumeSliderRef}
                   onValueChange={handleVolume}
-                  value={[volume]}
+                  value={[isMuted ? 0 : volume]}
                   max={1}
                   step={0.01}
                   className="w-24"
@@ -1224,24 +960,16 @@ export const Player = () => {
 
               <div className="flex items-center gap-4">
                 {lyrics ? (
-                  <Button variant="ghost" onClick={toggleLyrics}>
+                  <Button variant="ghost" onClick={() => setShowLyrics((v) => !v)} title="Lyrics">
                     <IconMessage stroke={2} size={15} />
                   </Button>
                 ) : (
-                  <IconMessage
-                    className="cursor-not-allowed text-red-500 opacity-75"
-                    stroke={2}
-                    size={15}
-                  />
+                  <IconMessage className="cursor-not-allowed opacity-20" stroke={2} size={15} />
                 )}
 
                 <Dialog>
                   <DialogTrigger
-                    className={
-                      song
-                        ? "opacity-30 duration-500 hover:opacity-100 cursor-pointer"
-                        : "cursor-not-allowed text-red-500 opacity-75"
-                    }
+                    className={song ? "cursor-pointer opacity-30 duration-500 hover:opacity-100" : "cursor-not-allowed opacity-20"}
                     disabled={!song}
                   >
                     <IconInfoCircle stroke={2} size={15} />
@@ -1251,94 +979,72 @@ export const Player = () => {
                     <DialogContent>
                       <DialogHeader>
                         <DialogTitle>Track Information</DialogTitle>
-                        <DialogDescription>
-                          Details for your currently playing song
-                        </DialogDescription>
+                        <DialogDescription>Details for your currently playing song</DialogDescription>
                       </DialogHeader>
 
                       <div className="flex gap-4 overflow-hidden text-xs">
-                        {/* Album cover */}
                         <div className="h-full">
                           <div className="relative h-36 w-36 overflow-hidden rounded-xl">
-                            <Image
-                              alt={song.name || "Album"}
-                              src={`wora://${song?.album.cover}`}
-                              fill
-                              className="object-cover"
-                              quality={25}
-                            />
+                            <Image alt={song.name || "Album"} src={coverUrl(song.album?.cover)} fill className="object-cover" />
                           </div>
                         </div>
 
-                        {/* Track details */}
-                        <div className="flex h-full w-full flex-col gap-0.5">
+                        <div className="flex h-full w-full flex-col gap-0.5 overflow-hidden">
                           <p className="mb-4 truncate">
-                            → {metadata?.common?.title} [
-                            {metadata?.format?.codec || "Unknown"}]
+                            → {metadata?.common?.title || song.name} [{format?.codec || song.codec || "Unknown"}]
                           </p>
-
-                          <p className="truncate">
-                            <span className="opacity-50">Artist:</span>{" "}
-                            {metadata?.common?.artist || "Unknown"}
-                          </p>
-
-                          <p className="truncate">
-                            <span className="opacity-50">Album:</span>{" "}
-                            {metadata?.common?.album || "Unknown"}
-                          </p>
-
-                          <p className="truncate">
-                            <span className="opacity-50">Codec:</span>{" "}
-                            {metadata?.format?.codec || "Unknown"}
-                          </p>
-
-                          <p className="truncate">
-                            <span className="opacity-50">Sample:</span>{" "}
-                            {metadata?.format?.lossless
-                              ? `Lossless [${metadata.format.bitsPerSample}/${(metadata.format.sampleRate / 1000).toFixed(1)}kHz]`
-                              : "Lossy Audio"}
-                          </p>
-
-                          <p className="truncate">
-                            <span className="opacity-50">Duration:</span>{" "}
-                            {convertTime(soundRef.current?.duration() || 0)}
-                          </p>
-
-                          <p className="truncate">
-                            <span className="opacity-50">Genre:</span>{" "}
-                            {metadata?.common?.genre?.[0] || "Unknown"}
-                          </p>
-
-                          {lastFmSettings.enableLastFm &&
-                            lastFmStatus.lastFmActive && (
-                              <p className="truncate">
-                                <span className="opacity-50">Last.fm:</span>{" "}
-                                {lastFmStatus.error ? (
-                                  <span className="text-red-500">
-                                    Error: {lastFmStatus.error}
-                                  </span>
-                                ) : lastFmStatus.isScrobbled ? (
-                                  "Scrobbled"
-                                ) : lastFmStatus.isNowPlaying ? (
-                                  <>
-                                    Now playing (will scrobble at{" "}
-                                    {lastFmSettings.scrobbleThreshold}%)
-                                  </>
-                                ) : (
-                                  <>
-                                    Waiting to scrobble at{" "}
-                                    {lastFmSettings.scrobbleThreshold}%
-                                  </>
-                                )}
+                          {(
+                            [
+                              ["Artist", metadata?.common?.artist || song.artist],
+                              ["Album", metadata?.common?.album || song.album?.name],
+                              ["Album artist", metadata?.common?.albumArtist || song.album?.artist],
+                              [
+                                "Track",
+                                song.trackNumber
+                                  ? `${song.discNumber ? `${song.discNumber}-` : ""}${song.trackNumber}`
+                                  : null,
+                              ],
+                              ["Year", metadata?.common?.year || song.album?.year],
+                              ["Genre", metadata?.common?.genres?.[0] || song.genre],
+                              ["Codec", format?.codec || song.codec],
+                              ["Quality", formatLine],
+                              ["Duration", convertTime(format?.duration || song.duration)],
+                              [
+                                "ReplayGain",
+                                song.replayGainTrack != null
+                                  ? `track ${song.replayGainTrack.toFixed(2)} dB${
+                                      song.replayGainAlbum != null ? `, album ${song.replayGainAlbum.toFixed(2)} dB` : ""
+                                    } (${replayGainMode === "off" ? "not applied" : `applying ${replayGainMode}`})`
+                                  : null,
+                              ],
+                              [
+                                "Last.fm",
+                                lastFm.enabled
+                                  ? scrobbleState === "scrobbled"
+                                    ? "Scrobbled"
+                                    : scrobbleState === "error"
+                                      ? "Scrobble failed (queued for retry)"
+                                      : `Will scrobble at ${lastFm.threshold}% (max 4 min)`
+                                  : null,
+                              ],
+                            ] as const
+                          )
+                            .filter(([, v]) => v)
+                            .map(([label, value]) => (
+                              <p key={label} className="truncate">
+                                <span className="opacity-50">{label}:</span> {String(value)}
                               </p>
-                            )}
+                            ))}
+                          <p className="truncate opacity-50" title={song.filePath}>
+                            {song.filePath}
+                          </p>
                         </div>
                       </div>
                     </DialogContent>
                   )}
                 </Dialog>
 
-                <Button variant="ghost" onClick={toggleQueue}>
+                <Button variant="ghost" onClick={() => setShowQueue((v) => !v)} title="Queue">
                   <IconList stroke={2} size={15} />
                 </Button>
               </div>

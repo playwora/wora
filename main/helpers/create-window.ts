@@ -70,9 +70,11 @@ export const createWindow = (
 
   state = ensureVisibleOnSomeDisplay(restore());
 
+  // Saved bounds must win over the default width/height in `options`,
+  // otherwise the window never reopens at the size the user left it.
   const win = new BrowserWindow({
-    ...state,
     ...options,
+    ...state,
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,

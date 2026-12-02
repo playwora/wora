@@ -40,9 +40,9 @@ A bit simpler process would be to download the latest build through [here](https
 
 ### 〽️ Prerequisites
 
-- [Node.js](https://nodejs.org/) v14 or higher
+- [Node.js](https://nodejs.org/) v22.12 or higher (with npm)
 - [Git](https://git-scm.com/) for obvious reasons
-- [Bun](https://bun.sh/) for dependencies
+- Xcode Command Line Tools (macOS) or a C++ toolchain, in case `better-sqlite3` has to be compiled for Electron
 
 ### 👾 Installation
 
@@ -56,20 +56,45 @@ A bit simpler process would be to download the latest build through [here](https
 2. **Install the dependencies:**
 
    ```sh
-   bun install
+   npm install
    ```
 
 3. **Start the application:**
 
    ```sh
-   bun run dev
+   npm run dev
    ```
+
+   Development builds keep their data in a separate `wora (development)` folder, so they never touch the library of an installed copy of Wora.
 
 4. **Build the application**
 
    ```sh
-   bun run build
+   npm run build
    ```
+
+### ⌨️ Keyboard Shortcuts
+
+| Action | macOS | Windows / Linux |
+| --- | --- | --- |
+| Play / pause | <kbd>Space</kbd> | <kbd>Space</kbd> |
+| Next / previous track | <kbd>⌘</kbd> + <kbd>→</kbd> / <kbd>←</kbd> | <kbd>Ctrl</kbd> + <kbd>→</kbd> / <kbd>←</kbd> |
+| Seek ±5 seconds | <kbd>→</kbd> / <kbd>←</kbd> | <kbd>→</kbd> / <kbd>←</kbd> |
+| Volume up / down | <kbd>⌘</kbd> + <kbd>↑</kbd> / <kbd>↓</kbd> | <kbd>Ctrl</kbd> + <kbd>↑</kbd> / <kbd>↓</kbd> |
+| Mute | <kbd>M</kbd> | <kbd>M</kbd> |
+| Shuffle | <kbd>⌥</kbd> + <kbd>S</kbd> | <kbd>Ctrl</kbd> + <kbd>S</kbd> |
+| Repeat (off → all → one) | <kbd>⌥</kbd> + <kbd>R</kbd> | <kbd>Ctrl</kbd> + <kbd>R</kbd> |
+| Favourite current track | <kbd>⌥</kbd> + <kbd>⇧</kbd> + <kbd>B</kbd> | <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> |
+
+### 🎧 Last.fm
+
+Wora scrobbles directly to Last.fm using your own (free) API account, so your password never passes through Wora or a third-party server:
+
+1. Create an API account at [last.fm/api/account/create](https://www.last.fm/api/account/create). The callback URL can be left empty.
+2. In Wora, open **Settings → Last.fm**, paste the API key and shared secret, and click **Save**.
+3. Click **Connect with Last.fm** and approve Wora in the browser window that opens.
+
+Scrobbles are queued on disk and retried automatically if you're offline.
 
 ## 🤝 Contributing
 

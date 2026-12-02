@@ -1,137 +1,327 @@
+import "./helpers/dev-userdata";
 import path from "path";
-import { Menu, Tray, app, dialog, ipcMain, shell } from "electron";
+import fs from "fs";
+import { Readable } from "stream";
+import {
+  BrowserWindow,
+  Menu,
+  Tray,
+  app,
+  dialog,
+  ipcMain,
+  protocol,
+  shell,
+} from "electron";
 import serve from "electron-serve";
+import { parseFile } from "music-metadata";
+import * as electronLog from "electron-log";
 import { createWindow } from "./helpers";
-import { protocol } from "electron";
 import {
   addSongToPlaylist,
   addToFavourites,
   createPlaylist,
-  db,
+  deletePlaylist,
   getAlbumWithSongs,
   getAlbums,
+  getAlbumsWithDuration,
   getAllArtists,
+  getAllSongs,
   getArtistWithAlbums,
   getLastFmSettings,
   getLibraryStats,
   getPlaylistWithSongs,
   getPlaylists,
+  getPublicSettings,
   getRandomLibraryItems,
   getSettings,
-  initializeData,
+  getSongs,
+  getSongsByIds,
   isSongFavorite,
-  migrateDatabase,
   removeSongFromPlaylist,
   searchDB,
   searchSongs,
+  setMusicFolder,
   updateLastFmSettings,
-  deletePlaylist,
   updatePlaylist,
   updateSettings,
-  getSongs,
-  getAlbumsWithDuration,
 } from "./helpers/db/connectDB";
 import { initDatabase } from "./helpers/db/createDB";
-import { parseFile } from "music-metadata";
-import fs from "fs";
-import { Client } from "@xhayper/discord-rpc";
-import { eq, sql } from "drizzle-orm";
+import { scanLibrary, type ScanProgress } from "./helpers/db/scanner";
 import { initializeLastFmHandlers } from "./helpers/lastfm-service";
-import * as electronLog from "electron-log";
+import { initializeDiscordRpc, setDiscordEnabled } from "./helpers/discord-rpc";
 
-// Configure application logging for production
+electronLog.initialize();
 electronLog.transports.file.level = "info";
+Object.assign(console, electronLog.functions);
 const logger = electronLog.default;
 
-// Log application startup
 logger.info(`Wora starting up - ${new Date().toISOString()}`);
-logger.info(`Node environment: ${process.env.NODE_ENV}`);
-logger.info(`Electron version: ${process.versions.electron}`);
-logger.info(`Chrome version: ${process.versions.chrome}`);
-logger.info(`OS: ${process.platform} ${process.arch}`);
+logger.info(
+  `Electron ${process.versions.electron}, Chrome ${process.versions.chrome}, Node ${process.versions.node}, ${process.platform} ${process.arch}`,
+);
 
 const isProd = process.env.NODE_ENV === "production";
 
-// Set the app user model id for Windows
 if (process.platform === "win32") {
   app.setAppUserModelId("com.hiaaryan.wora");
 }
 
-if (isProd) {
-  logger.info("Running in production mode");
-  serve({ directory: "app" });
-} else {
-  logger.info("Running in development mode");
-  app.setPath("userData", `${app.getPath("userData")}`);
+// Only one instance may own the database.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+  process.exit(0);
 }
 
-let mainWindow: any;
-let settings: any;
+if (isProd) {
+  serve({ directory: "app" });
+}
 
-// Global cache for frequently accessed data
-const dataCache = {
-  libraryStats: null,
-  randomItems: null,
-  lastUpdated: 0,
-};
+// registerSchemesAsPrivileged replaces earlier registrations, so this must
+// also re-declare the `app` scheme electron-serve registered above.
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: "app",
+    privileges: {
+      standard: true,
+      secure: true,
+      allowServiceWorkers: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+    },
+  },
+  {
+    scheme: "wora",
+    privileges: {
+      secure: true,
+      supportFetchAPI: true,
+      stream: true, // required for <audio> range requests / seeking
+      bypassCSP: true,
+      corsEnabled: true,
+    },
+  },
+]);
 
-// @hiaaryan: Initialize Database on Startup with optimized loading
-const initializeLibrary = async () => {
-  try {
-    // Initialize SQLite database
-    await initDatabase();
+let mainWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
 
-    // Run database migrations for schema updates
-    await migrateDatabase();
-
-    // Only load essential data at startup (settings)
-    settings = await getSettings();
-
-    if (settings) {
-      // Start a non-blocking initialization of the music library
-      // This allows the app UI to load while data is being processed
-      setTimeout(() => {
-        initializeData(settings.musicFolder, true)
-          .then(() => {
-            // Pre-cache some common data for faster access
-            Promise.all([getLibraryStats(), getRandomLibraryItems()]).then(
-              ([stats, randomItems]) => {
-                dataCache.libraryStats = stats;
-                dataCache.randomItems = randomItems;
-                dataCache.lastUpdated = Date.now();
-
-                // Notify renderer that library is fully loaded
-                if (mainWindow) {
-                  mainWindow.webContents.send("library-initialized");
-                }
-              },
-            );
-          })
-          .catch((err) => {
-            console.error("Error initializing music library:", err);
-          });
-      }, 1000); // Delay initialization to prioritize app UI loading
-    }
-  } catch (error) {
-    console.error("Error initializing library:", error);
+const send = (channel: string, ...args: unknown[]) => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, ...args);
   }
 };
 
+/* ------------------------------------------------------------------------ */
+/* Library scanning                                                          */
+/* ------------------------------------------------------------------------ */
+
+const dataCache = {
+  libraryStats: null as Awaited<ReturnType<typeof getLibraryStats>> | null,
+  randomItems: null as Awaited<ReturnType<typeof getRandomLibraryItems>> | null,
+  lastUpdated: 0,
+};
+const CACHE_TTL = 5 * 60 * 1000;
+const invalidateCache = () => {
+  dataCache.lastUpdated = 0;
+};
+
+const runScan = async (musicFolder: string, force = false) => {
+  if (!musicFolder || !fs.existsSync(musicFolder)) {
+    logger.warn(`Music folder not found, skipping scan: ${musicFolder}`);
+    send("library-scan-progress", { phase: "error", error: "Music folder not found" });
+    return null;
+  }
+  const result = await scanLibrary(musicFolder, {
+    force,
+    onProgress: (p: ScanProgress) => send("library-scan-progress", p),
+  });
+  invalidateCache();
+  send("library-updated", result);
+  return result;
+};
+
+/* ------------------------------------------------------------------------ */
+/* wora:// protocol: serves local audio and artwork with range support      */
+/* ------------------------------------------------------------------------ */
+
+const MIME: Record<string, string> = {
+  ".flac": "audio/flac",
+  ".mp3": "audio/mpeg",
+  ".mpeg": "audio/mpeg",
+  ".opus": "audio/ogg",
+  ".ogg": "audio/ogg",
+  ".oga": "audio/ogg",
+  ".wav": "audio/wav",
+  ".aac": "audio/aac",
+  ".caf": "audio/x-caf",
+  ".m4a": "audio/mp4",
+  ".m4b": "audio/mp4",
+  ".mp4": "audio/mp4",
+  ".weba": "audio/webm",
+  ".webm": "audio/webm",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".bmp": "image/bmp",
+};
+
+let allowedRoots: string[] = [];
+
+const refreshAllowedRoots = async () => {
+  const s = await getSettings();
+  allowedRoots = [app.getPath("userData"), s?.musicFolder]
+    .filter(Boolean)
+    .map((p) => path.resolve(p as string));
+};
+
+const isAllowed = (filePath: string) => {
+  const resolved = path.resolve(filePath);
+  return allowedRoots.some(
+    (root) => resolved === root || resolved.startsWith(root + path.sep),
+  );
+};
+
+const registerWoraProtocol = () => {
+  protocol.handle("wora", async (request) => {
+    let filePath: string;
+    try {
+      filePath = decodeURIComponent(request.url.slice("wora://".length));
+    } catch {
+      return new Response("Bad request", { status: 400 });
+    }
+    // Tolerate legacy unencoded URLs like wora:///Users/... and trailing "/".
+    if (filePath.length > 1 && filePath.endsWith("/")) filePath = filePath.slice(0, -1);
+
+    if (!isAllowed(filePath)) {
+      return new Response("Forbidden", { status: 403 });
+    }
+
+    let stat: fs.Stats;
+    try {
+      stat = await fs.promises.stat(filePath);
+      if (!stat.isFile()) throw new Error("not a file");
+    } catch {
+      return new Response("Not found", { status: 404 });
+    }
+
+    const size = stat.size;
+    const headers: Record<string, string> = {
+      "Content-Type": MIME[path.extname(filePath).toLowerCase()] || "application/octet-stream",
+      "Accept-Ranges": "bytes",
+      "Cache-Control": "no-cache",
+    };
+
+    const range = request.headers.get("range");
+    const match = range && /bytes=(\d*)-(\d*)/.exec(range);
+    if (match && (match[1] || match[2])) {
+      let start: number;
+      let end: number;
+      if (match[1]) {
+        start = parseInt(match[1], 10);
+        end = match[2] ? Math.min(parseInt(match[2], 10), size - 1) : size - 1;
+      } else {
+        // Suffix range: last N bytes
+        start = Math.max(0, size - parseInt(match[2], 10));
+        end = size - 1;
+      }
+      if (start > end || start >= size) {
+        return new Response(null, {
+          status: 416,
+          headers: { "Content-Range": `bytes */${size}` },
+        });
+      }
+      const stream = fs.createReadStream(filePath, { start, end });
+      return new Response(Readable.toWeb(stream) as ReadableStream, {
+        status: 206,
+        headers: {
+          ...headers,
+          "Content-Range": `bytes ${start}-${end}/${size}`,
+          "Content-Length": String(end - start + 1),
+        },
+      });
+    }
+
+    const stream = fs.createReadStream(filePath);
+    return new Response(Readable.toWeb(stream) as ReadableStream, {
+      status: 200,
+      headers: { ...headers, "Content-Length": String(size) },
+    });
+  });
+};
+
+/* ------------------------------------------------------------------------ */
+/* Lyrics                                                                    */
+/* ------------------------------------------------------------------------ */
+
+const formatLrcTime = (ms: number) => {
+  const total = ms / 1000;
+  const m = Math.floor(total / 60);
+  const s = (total % 60).toFixed(2).padStart(5, "0");
+  return `${String(m).padStart(2, "0")}:${s}`;
+};
+
+/** Embedded lyrics (any music-metadata version) or a sidecar .lrc/.txt. */
+const findLocalLyrics = async (file: string, common: any): Promise<string | null> => {
+  const embedded = common?.lyrics;
+  if (Array.isArray(embedded) && embedded.length) {
+    for (const entry of embedded) {
+      if (typeof entry === "string" && entry.trim()) return entry;
+      if (entry && typeof entry === "object") {
+        if (Array.isArray(entry.syncText) && entry.syncText.length) {
+          return entry.syncText
+            .filter((l: any) => typeof l.timestamp === "number")
+            .map((l: any) => `[${formatLrcTime(l.timestamp)}] ${l.text ?? ""}`)
+            .join("\n");
+        }
+        if (typeof entry.text === "string" && entry.text.trim()) return entry.text;
+      }
+    }
+  }
+
+  const base = file.slice(0, file.length - path.extname(file).length);
+  for (const ext of [".lrc", ".LRC", ".txt"]) {
+    try {
+      const text = await fs.promises.readFile(base + ext, "utf8");
+      if (text.trim()) return text;
+    } catch {
+      // not present
+    }
+  }
+  return null;
+};
+
+/* ------------------------------------------------------------------------ */
+/* App lifecycle                                                             */
+/* ------------------------------------------------------------------------ */
+
+app.on("second-instance", () => {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  }
+});
+
+app.on("window-all-closed", () => {
+  app.quit();
+});
+
 (async () => {
   await app.whenReady();
-  await initializeLibrary();
 
-  // Initialize Last.fm IPC handlers
+  await initDatabase();
+  await refreshAllowedRoots();
+  const settings = await getSettings();
+
+  registerWoraProtocol();
   initializeLastFmHandlers();
-
-  // @hiaaryan: Using Depreciated API [Seeking Not Supported with Net]
-  protocol.registerFileProtocol("wora", (request, callback) => {
-    callback({ path: decodeURIComponent(request.url.replace("wora://", "")) });
-  });
+  initializeDiscordRpc(settings?.enableDiscordRpc !== false);
 
   mainWindow = createWindow("main", {
     width: 1500,
     height: 900,
+    minWidth: 1100,
+    minHeight: 700,
     titleBarStyle: "hidden",
     trafficLightPosition: { x: 20, y: 20 },
     transparent: true,
@@ -143,453 +333,238 @@ const initializeLibrary = async () => {
     },
   });
 
-  ipcMain.on("quitApp", async () => {
-    return app.quit();
+  // Open external links in the user's browser, not inside Wora.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) shell.openExternal(url);
+    return { action: "deny" };
   });
 
-  ipcMain.on("minimizeWindow", async () => {
-    return mainWindow.minimize();
-  });
-
-  ipcMain.on("maximizeWindow", async (_, isMaximized: boolean) => {
-    if (isMaximized) {
-      return mainWindow.maximize(isMaximized);
-    } else {
-      return mainWindow.unmaximize();
-    }
-  });
-
-  if (settings) {
-    if (isProd) {
-      await mainWindow.loadURL("app://./home");
-    } else {
-      const port = process.argv[2];
-      await mainWindow.loadURL(`http://localhost:${port}/home`);
-    }
+  const page = settings?.musicFolder ? "home" : "setup";
+  if (isProd) {
+    await mainWindow.loadURL(`app://./${page}`);
   } else {
-    if (isProd) {
-      await mainWindow.loadURL("app://./setup");
-    } else {
-      const port = process.argv[2];
-      await mainWindow.loadURL(`http://localhost:${port}/setup`);
-    }
+    const port = process.argv[2];
+    await mainWindow.loadURL(`http://localhost:${port}/${page}`);
+  }
+
+  setupTray();
+
+  // Bring the library up to date in the background once the UI is showing.
+  if (settings?.musicFolder) {
+    setTimeout(() => {
+      runScan(settings.musicFolder).catch((err) =>
+        logger.error("Error scanning music library:", err),
+      );
+    }, 1000);
   }
 })();
 
-// @hiaaryan: Initialize Discord RPC
-const client = new Client({
-  clientId: "1243707416588320800",
-});
-
-ipcMain.on(
-  "set-rpc-state",
-  async (_, { details, state, seek, duration, cover }) => {
-    let startTimestamp, endTimestamp;
-
-    if (duration && seek) {
-      const now = Math.ceil(Date.now());
-      startTimestamp = now - seek * 1000;
-      endTimestamp = now + (duration - seek) * 1000;
-    }
-
-    const setActivity = {
-      details,
-      state,
-      largeImageKey: cover,
-      instance: false,
-      type: 2,
-      startTimestamp: startTimestamp,
-      endTimestamp: endTimestamp,
-      buttons: [
-        { label: "Support Project", url: "https://github.com/playwora/wora" },
-      ],
-    };
-
-    if (!client.isConnected) {
-      try {
-        await client.login();
-      } catch (error) {
-        console.error("Error logging into Discord:", error);
-      }
-    }
-
-    if (client.isConnected) {
-      client.user.setActivity(setActivity);
-    }
-  },
-);
-
-// @hiaaryan: Called to Rescan Library
-ipcMain.handle("rescanLibrary", async () => {
-  await initializeLibrary();
-});
-
-// @hiaaryan: Called to Set Music Folder
-ipcMain.handle("scanLibrary", async () => {
-  const diag = await dialog
-    .showOpenDialog({
-      properties: ["openDirectory", "createDirectory"],
-    })
-    .then(async (result) => {
-      if (result.canceled) {
-        return result;
-      }
-
-      await initializeData(result.filePaths[0]);
-    })
-    .catch((err) => {
-      console.log(err);
-    });
-
-  return diag;
-});
-
-// @hiaaryan: Set Tray for Wora
-let tray = null;
-app.whenReady().then(() => {
+const setupTray = () => {
   const trayIconPath = !isProd
-    ? path.join(__dirname, `../renderer/public/assets/TrayTemplate.png`)
-    : path.join(__dirname, `../app/assets/TrayTemplate.png`);
+    ? path.join(__dirname, "../renderer/public/assets/TrayTemplate.png")
+    : path.join(__dirname, "../app/assets/TrayTemplate.png");
   tray = new Tray(trayIconPath);
-  const contextMenu = Menu.buildFromTemplate([
-    { label: "About", type: "normal", role: "about" },
-    { type: "separator" },
-    {
-      label: "GitHub",
-      type: "normal",
-      click: () => {
-        shell.openExternal("https://github.com/playwora/wora");
-      },
-    },
-    {
-      label: "Discord",
-      type: "normal",
-      click: () => {
-        shell.openExternal("https://discord.gg/CrAbAYMGCe");
-      },
-    },
-    { type: "separator" },
-    {
-      label: "Quit",
-      type: "normal",
-      role: "quit",
-      accelerator: "Cmd+Q",
-    },
-  ]);
   tray.setToolTip("Wora");
-  tray.setContextMenu(contextMenu);
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: "About", role: "about" },
+      { type: "separator" },
+      { label: "Play / Pause", click: () => send("media-control", "play-pause") },
+      { label: "Next", click: () => send("media-control", "next") },
+      { label: "Previous", click: () => send("media-control", "previous") },
+      { type: "separator" },
+      { label: "Quit", role: "quit", accelerator: "CmdOrCtrl+Q" },
+    ]),
+  );
+};
+
+/* ------------------------------------------------------------------------ */
+/* IPC: window                                                               */
+/* ------------------------------------------------------------------------ */
+
+ipcMain.on("quitApp", () => app.quit());
+ipcMain.on("minimizeWindow", () => mainWindow?.minimize());
+ipcMain.on("maximizeWindow", (_, isMaximized: boolean) => {
+  if (isMaximized) mainWindow?.maximize();
+  else mainWindow?.unmaximize();
 });
 
-// Use cached data when available for frequently accessed endpoints
+ipcMain.handle("getActionsData", async () => ({
+  isNotMac: process.platform !== "darwin",
+  appVersion: app.getVersion(),
+}));
+
+// Page state reset handlers (renderer -> main -> renderer broadcast)
+for (const [from, to] of [
+  ["resetAlbumsPageState", "resetAlbumsState"],
+  ["resetSongsPageState", "resetSongsState"],
+  ["resetPlaylistsPageState", "resetPlaylistsState"],
+  ["resetHomePageState", "resetHomeState"],
+]) {
+  ipcMain.on(from, () => send(to));
+}
+
+/* ------------------------------------------------------------------------ */
+/* IPC: library                                                              */
+/* ------------------------------------------------------------------------ */
+
+ipcMain.handle("rescanLibrary", async (_, force?: boolean) => {
+  const s = await getSettings();
+  const result = await runScan(s?.musicFolder, !!force);
+  return result;
+});
+
+ipcMain.handle("scanLibrary", async () => {
+  const result = await dialog.showOpenDialog({
+    properties: ["openDirectory", "createDirectory"],
+  });
+  if (result.canceled || !result.filePaths[0]) return { canceled: true };
+
+  const folder = result.filePaths[0];
+  await setMusicFolder(folder);
+  await refreshAllowedRoots();
+  // Scan in the background; progress is reported via library-scan-progress.
+  runScan(folder).catch((err) => logger.error("Error scanning music library:", err));
+  return { canceled: false, musicFolder: folder };
+});
+
 ipcMain.handle("getLibraryStats", async () => {
-  // Check if we have fresh cached data (less than 5 minutes old)
-  if (dataCache.libraryStats && Date.now() - dataCache.lastUpdated < 300000) {
+  if (dataCache.libraryStats && Date.now() - dataCache.lastUpdated < CACHE_TTL) {
     return dataCache.libraryStats;
   }
-
-  // Otherwise get fresh data and update cache
-  const stats = await getLibraryStats();
-  dataCache.libraryStats = stats;
+  dataCache.libraryStats = await getLibraryStats();
   dataCache.lastUpdated = Date.now();
-  return stats;
+  return dataCache.libraryStats;
 });
 
 ipcMain.handle("getRandomLibraryItems", async () => {
-  // Check if we have fresh cached data (less than 5 minutes old)
-  if (dataCache.randomItems && Date.now() - dataCache.lastUpdated < 300000) {
+  if (dataCache.randomItems && Date.now() - dataCache.lastUpdated < CACHE_TTL) {
     return dataCache.randomItems;
   }
-
-  // Otherwise get fresh data and update cache
-  const libraryItems = await getRandomLibraryItems();
-  dataCache.randomItems = libraryItems;
+  dataCache.randomItems = await getRandomLibraryItems();
   dataCache.lastUpdated = Date.now();
-  return libraryItems;
+  return dataCache.randomItems;
 });
 
-// @hiaaryan: IPC Handlers from Renderer
-ipcMain.handle("getAlbums", async (_, page) => {
-  return await getAlbums(page);
-});
-
-// Page state reset handlers
-ipcMain.on("resetAlbumsPageState", () => {
-  // Notify renderer to reset albums page state
-  mainWindow.webContents.send("resetAlbumsState");
-});
-
-ipcMain.on("resetSongsPageState", () => {
-  // Notify renderer to reset songs page state
-  mainWindow.webContents.send("resetSongsState");
-});
-
-ipcMain.on("resetPlaylistsPageState", () => {
-  // Notify renderer to reset playlists page state
-  mainWindow.webContents.send("resetPlaylistsState");
-});
-
-ipcMain.on("resetHomePageState", () => {
-  // Notify renderer to reset home page state
-  mainWindow.webContents.send("resetHomeState");
-});
-
-ipcMain.handle("getAllPlaylists", async () => {
-  const playlists = await getPlaylists();
-  return playlists;
-});
-
-ipcMain.handle("getAlbumWithSongs", async (_, id: number) => {
-  const albumWithSongs = await getAlbumWithSongs(id);
-  return albumWithSongs;
-});
-
-ipcMain.handle("getPlaylistWithSongs", async (_, id: number) => {
-  const playlistWithSongs = await getPlaylistWithSongs(id);
-  return playlistWithSongs;
-});
+ipcMain.handle("getAlbums", (_, page) => getAlbums(page));
+ipcMain.handle("getAlbumsWithDuration", (_, page: number = 1) => getAlbumsWithDuration(page));
+ipcMain.handle("getAlbumWithSongs", (_, id: number) => getAlbumWithSongs(id));
+ipcMain.handle("getSongs", (_, page: number = 1) => getSongs(page));
+ipcMain.handle("getAllSongs", () => getAllSongs());
+ipcMain.handle("getSongsByIds", (_, ids: number[]) => getSongsByIds(ids));
+ipcMain.handle("search", (_, query: string) => searchDB(query));
+ipcMain.handle("searchSongs", (_, query: string) => searchSongs(query));
+ipcMain.handle("getArtistWithAlbums", (_, artist: string) => getArtistWithAlbums(artist));
+ipcMain.handle("getAllArtists", () => getAllArtists());
 
 ipcMain.handle("getSongMetadata", async (_, file: string) => {
-  const metadata = await parseFile(file, {
-    skipPostHeaders: true,
-    skipCovers: true,
-  });
-
-  const favourite = await isSongFavorite(file);
-
-  return { metadata, favourite };
+  const [metadata, favourite] = await Promise.all([
+    parseFile(file, { skipPostHeaders: true, skipCovers: true, duration: true }),
+    isSongFavorite(file),
+  ]);
+  const lyrics = await findLocalLyrics(file, metadata.common);
+  // `native` holds raw tag frames and can be large; the renderer doesn't use it.
+  const { native: _native, ...rest } = metadata as any;
+  return { metadata: rest, favourite, lyrics };
 });
 
-ipcMain.on("addToFavourites", async (_, id: number) => {
-  return addToFavourites(id);
+/* ------------------------------------------------------------------------ */
+/* IPC: playlists & favourites                                               */
+/* ------------------------------------------------------------------------ */
+
+ipcMain.handle("getAllPlaylists", () => getPlaylists());
+ipcMain.handle("getPlaylistWithSongs", (_, id: number) => getPlaylistWithSongs(id));
+
+ipcMain.handle("addToFavourites", async (_, id: number) => addToFavourites(id));
+// Legacy fire-and-forget channel
+ipcMain.on("addToFavourites", (_, id: number) => {
+  addToFavourites(id).catch((err) => logger.error("addToFavourites failed:", err));
 });
 
-ipcMain.handle("search", async (_, query: string) => {
-  const results = await searchDB(query);
-  return results;
-});
-
-ipcMain.handle("createPlaylist", async (_, data: any) => {
+ipcMain.handle("createPlaylist", async (_, data) => {
   const playlist = await createPlaylist(data);
-  // Invalidate cache when data changes
-  dataCache.lastUpdated = 0;
+  invalidateCache();
   return playlist;
 });
 
-ipcMain.handle("deletePlaylist", async (_, data: { id: number; coverPath?: string }) => {
-  return deletePlaylist(data);
+ipcMain.handle("deletePlaylist", async (_, data: { id: number }) => {
+  const result = await deletePlaylist(data);
+  invalidateCache();
+  return result;
 });
 
-ipcMain.handle("updatePlaylist", async (_, data: any) => {
+ipcMain.handle("updatePlaylist", async (_, data) => {
   const playlist = await updatePlaylist(data);
-  // Invalidate cache when data changes
-  dataCache.lastUpdated = 0;
+  invalidateCache();
   return playlist;
 });
 
-ipcMain.handle("addSongToPlaylist", async (_, data: any) => {
-  const add = await addSongToPlaylist(data.playlistId, data.songId);
-  // Invalidate cache when data changes
-  dataCache.lastUpdated = 0;
-  return add;
+ipcMain.handle("addSongToPlaylist", async (_, data) => {
+  const added = await addSongToPlaylist(data.playlistId, data.songId);
+  invalidateCache();
+  return added;
 });
 
-ipcMain.handle("removeSongFromPlaylist", async (_, data: any) => {
-  const remove = await removeSongFromPlaylist(data.playlistId, data.songId);
-  // Invalidate cache when data changes
-  dataCache.lastUpdated = 0;
-  return remove;
+ipcMain.handle("removeSongFromPlaylist", async (_, data) => {
+  const removed = await removeSongFromPlaylist(data.playlistId, data.songId);
+  invalidateCache();
+  return removed;
 });
 
-ipcMain.handle("getSettings", async () => {
-  const settings = await getSettings();
-  return settings;
+/* ------------------------------------------------------------------------ */
+/* IPC: settings                                                             */
+/* ------------------------------------------------------------------------ */
+
+ipcMain.handle("getSettings", () => getPublicSettings());
+
+ipcMain.handle("updateSettings", async (_, data) => {
+  const ok = await updateSettings(data);
+  if (data?.enableDiscordRpc !== undefined) setDiscordEnabled(!!data.enableDiscordRpc);
+  const fresh = await getPublicSettings();
+  send("confirmSettingsUpdate", fresh);
+  return ok;
 });
 
-ipcMain.handle("updateSettings", async (_, data: any) => {
-  const settings = await updateSettings(data);
-  mainWindow.webContents.send("confirmSettingsUpdate", settings);
-  return settings;
-});
+const IMAGE_UPLOAD_EXTS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"]);
 
-ipcMain.handle("uploadProfilePicture", async (_, file) => {
-  const uploadsDir = path.join(
-    app.getPath("userData"),
-    "utilities/uploads/profile",
-  );
-  if (!fs.existsSync(uploadsDir)) {
-    fs.mkdirSync(uploadsDir, { recursive: true });
-  }
+const saveUpload = (subdir: string, prefix: string, file: { name: string; data: number[] }) => {
+  const ext = path.extname(file?.name || "").toLowerCase();
+  if (!IMAGE_UPLOAD_EXTS.has(ext)) throw new Error("Unsupported image type");
 
-  const fileName = `profile_${Date.now()}${path.extname(file.name)}`;
-  const filePath = path.join(uploadsDir, fileName);
-
+  const dir = path.join(app.getPath("userData"), "utilities/uploads", subdir);
+  fs.mkdirSync(dir, { recursive: true });
+  const filePath = path.join(dir, `${prefix}_${Date.now()}${ext}`);
   fs.writeFileSync(filePath, Buffer.from(file.data));
-
   return filePath;
-});
+};
 
-ipcMain.handle("uploadPlaylistCover", async (_, file) => {
-  const uploadsDir = path.join(
-    app.getPath("userData"),
-    "utilities/uploads/playlists",
-  );
-  if (!fs.existsSync(uploadsDir)) {
-    fs.mkdirSync(uploadsDir, { recursive: true });
-  }
+ipcMain.handle("uploadProfilePicture", (_, file) => saveUpload("profile", "profile", file));
+ipcMain.handle("uploadPlaylistCover", (_, file) => saveUpload("playlists", "playlists", file));
 
-  const fileName = `playlists_${Date.now()}${path.extname(file.name)}`;
-  const filePath = path.join(uploadsDir, fileName);
-
-  fs.writeFileSync(filePath, Buffer.from(file.data));
-
-  return filePath;
-});
-
-ipcMain.handle("getActionsData", async () => {
-  const isNotMac = process.platform !== "darwin";
-  const appVersion = app.getVersion();
-
-  return { isNotMac, appVersion };
-});
-
-ipcMain.handle("getArtistWithAlbums", async (_, artist: string) => {
-  const artistData = await getArtistWithAlbums(artist);
-  return artistData;
-});
-
-// Handler to get all artists
-ipcMain.handle("getAllArtists", async () => {
-  try {
-    const allArtists = await getAllArtists();
-    return allArtists;
-  } catch (error) {
-    console.error("Error getting all artists:", error);
-    return [];
-  }
-});
-
-// New handler to get all songs for shuffle feature
-ipcMain.handle("getAllSongs", async () => {
-  try {
-    console.log("Getting all songs for shuffle...");
-
-    // Get all songs with their album information in a single query for better performance
-    const songsWithAlbums = await db.query.songs.findMany({
-      with: {
-        album: true, // This fetches the full album data for each song
-      },
-      orderBy: sql`RANDOM()`, // Randomize the songs to make shuffling more natural
-    });
-
-    // Transform the data to match the expected format in the frontend
-    const formattedSongs = songsWithAlbums.map((song) => {
-      return {
-        id: song.id,
-        name: song.name || "Unknown Title",
-        artist: song.artist || "Unknown Artist",
-        duration: song.duration || 0,
-        filePath: song.filePath,
-        album: song.album
-          ? {
-              id: song.album.id,
-              name: song.album.name || "Unknown Album",
-              artist: song.album.artist || "Unknown Artist",
-              cover: song.album.cover || null,
-              year: song.album.year,
-            }
-          : {
-              id: null,
-              name: "Unknown Album",
-              artist: "Unknown Artist",
-              cover: null,
-              year: null,
-            },
-      };
-    });
-
-    console.log(
-      `Returning ${formattedSongs.length} songs with complete album data`,
-    );
-    return formattedSongs;
-  } catch (error) {
-    console.error("Error in getAllSongs:", error);
-    return [];
-  }
-});
-
-// New handler to get songs with pagination
-ipcMain.handle("getSongs", async (_, page: number = 1) => {
-  try {
-    console.log(`Getting songs for page ${page}...`);
-    const songsWithAlbums = await getSongs(page);
-    return songsWithAlbums;
-  } catch (error) {
-    console.error("Error in getSongs:", error);
-    return [];
-  }
-});
-
-// Handler for searching songs with the new searchSongs function
-ipcMain.handle("searchSongs", async (_, query: string) => {
-  try {
-    console.log(`Searching songs with query: "${query}"`);
-    const results = await searchSongs(query);
-    console.log(`Found ${results.length} song matches`);
-    return results;
-  } catch (error) {
-    console.error("Error in searchSongs:", error);
-    return [];
-  }
-});
-
-// Handler for getting albums with calculated durations
-ipcMain.handle("getAlbumsWithDuration", async (_, page: number = 1) => {
-  try {
-    console.log(`Getting albums with durations for page ${page}...`);
-    const albumsWithDurations = await getAlbumsWithDuration(page);
-    console.log(`Found ${albumsWithDurations.length} albums with durations`);
-    return albumsWithDurations;
-  } catch (error) {
-    console.error("Error in getAlbumsWithDuration:", error);
-    return [];
-  }
-});
-
-// Add LastFM handlers after existing handlers
-
-// Get LastFM settings
 ipcMain.handle("getLastFmSettings", async () => {
   try {
-    const lastFmSettings = await getLastFmSettings();
-    return lastFmSettings;
+    const s = await getLastFmSettings();
+    // The session key never leaves the main process.
+    const { lastFmSessionKey, ...rest } = s;
+    return { ...rest, lastFmConnected: !!lastFmSessionKey };
   } catch (error) {
-    console.error("Error in getLastFmSettings:", error);
+    logger.error("Error in getLastFmSettings:", error);
     return {
       lastFmUsername: null,
-      lastFmSessionKey: null,
+      lastFmConnected: false,
       enableLastFm: false,
       scrobbleThreshold: 50,
+      lastFmApiKey: null,
+      hasLastFmApiSecret: false,
     };
   }
 });
 
-// Update LastFM settings
 ipcMain.handle("updateLastFmSettings", async (_, data) => {
-  try {
-    const result = await updateLastFmSettings(data);
-
-    // Notify all renderer processes that Last.fm settings have changed
-    if (mainWindow) {
-      mainWindow.webContents.send("lastFmSettingsChanged", data);
-    }
-
-    return result;
-  } catch (error) {
-    console.error("Error in updateLastFmSettings:", error);
-    return false;
-  }
-});
-
-app.on("window-all-closed", () => {
-  app.quit();
+  // The renderer may only change preferences and API credentials; the
+  // session is managed by the auth flow in lastfm-service.
+  const { lastFmSessionKey: _ignored, ...allowed } = data || {};
+  const ok = await updateLastFmSettings(allowed);
+  send("lastFmSettingsChanged");
+  return ok;
 });

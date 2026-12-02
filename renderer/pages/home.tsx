@@ -33,9 +33,17 @@ export default function Home() {
       });
     });
 
+    // Refresh once a library scan finishes (e.g. right after first setup).
+    const updatedListener = window.ipc.on("library-updated", () => {
+      window.ipc.invoke("getRandomLibraryItems").then((response) => {
+        setLibrary(response);
+      });
+    });
+
     return () => {
-      // Clean up event listener
+      // Clean up event listeners
       resetListener();
+      updatedListener();
     };
   }, []);
 

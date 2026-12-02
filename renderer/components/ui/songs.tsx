@@ -34,6 +34,7 @@ import {
 import { convertTime } from "@/lib/helpers";
 import { Song, usePlayer } from "@/context/playerContext";
 import { toast } from "sonner";
+import { coverUrl, formatQuality, isHiRes } from "@/lib/media";
 
 type Playlist = {
   id: number;
@@ -48,6 +49,8 @@ type SongsProps = {
   onLoadMore?: () => void;
   hasMore?: boolean;
   loadingMore?: boolean;
+  /** Show disc/track numbers (album views). */
+  showTrackNumbers?: boolean;
 };
 
 // Skeleton loader for song covers
@@ -66,7 +69,9 @@ const SongItem = memo(
     playlists,
     addSongToPlaylist,
     renderAdditionalMenuItems,
+    showTrackNumber,
   }: {
+    showTrackNumber?: boolean;
     song: Song;
     index: number;
     handleMusicClick: (index: number) => void;
@@ -93,7 +98,7 @@ const SongItem = memo(
                 {!imgLoaded && <SongSkeleton />}
                 <Image
                   alt={song.album.name}
-                  src={`wora://${song.album.cover}`}
+                  src={coverUrl(song.album.cover)}
                   fill
                   loading="lazy"
                   className={`object-cover transition-opacity duration-500 ${imgLoaded ? "opacity-100" : "opacity-0"}`}
@@ -143,6 +148,11 @@ const SongItem = memo(
               </div>
               <div className="flex flex-col">
                 <p className={`text-sm font-medium`}>
+                  {showTrackNumber && song.trackNumber ? (
+                    <span className="mr-1.5 tabular-nums opacity-40">
+                      {song.trackNumber}.
+                    </span>
+                  ) : null}
                   {song.name}
                 </p>
                 <Link
@@ -162,7 +172,12 @@ const SongItem = memo(
                 </Link>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-3">
+              {isHiRes(song) && (
+                <span className="rounded-md bg-black/5 px-1.5 py-0.5 text-[10px] font-medium tabular-nums opacity-70 dark:bg-white/10">
+                  {formatQuality(song)}
+                </span>
+              )}
               <p className="flex items-center gap-1 opacity-50">
                 <IconClock stroke={2} size={15} />
                 {convertTime(song.duration)}
@@ -291,6 +306,7 @@ const Songs = forwardRef<
       onLoadMore,
       hasMore = false,
       loadingMore = false,
+      showTrackNumbers = false,
     },
     ref,
   ) => {
@@ -400,6 +416,11 @@ const Songs = forwardRef<
       ],
     );
 
+    const hasMultipleDiscs = useMemo(
+      () => new Set((library || []).map((s) => s.discNumber || 1)).size > 1,
+      [library],
+    );
+
     // Limit the number of songs if a limit is specified
     const limitedLibrary = useMemo(() => {
       if (!library) return [];
@@ -436,8 +457,17 @@ const Songs = forwardRef<
           {limitedLibrary && limitedLibrary.length > 0 ? (
             <div className="space-y-1">
               {limitedLibrary.map((song, index) => (
+                <React.Fragment key={song.id}>
+                {showTrackNumbers &&
+                  hasMultipleDiscs &&
+                  song.discNumber &&
+                  song.discNumber !== limitedLibrary[index - 1]?.discNumber && (
+                    <p className="px-3 pt-4 pb-1 text-xs font-medium opacity-50">
+                      Disc {song.discNumber}
+                    </p>
+                  )}
                 <SongItem
-                  key={song.id}
+                  showTrackNumber={showTrackNumbers}
                   song={song}
                   index={index}
                   handleMusicClick={handleMusicClick}
@@ -447,6 +477,7 @@ const Songs = forwardRef<
                   addSongToPlaylist={addSongToPlaylist}
                   renderAdditionalMenuItems={renderAdditionalMenuItems}
                 />
+                </React.Fragment>
               ))}
             </div>
           ) : (

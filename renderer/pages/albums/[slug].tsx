@@ -12,6 +12,7 @@ import { usePlayer } from "@/context/playerContext";
 import Songs from "@/components/ui/songs";
 import Link from "next/link";
 import { convertTime } from "@/lib/helpers";
+import { coverUrl, formatQuality } from "@/lib/media";
 
 type Album = {
   name: string;
@@ -70,6 +71,17 @@ export default function Album() {
     }
   };
 
+  // e.g. "FLAC 24/96", or "FLAC 16/44.1 – 24/96" for mixed releases
+  const albumQuality = React.useMemo(() => {
+    const songs = album?.songs || [];
+    if (!songs.length) return null;
+    const codecs = Array.from(new Set(songs.map((s) => s.codec).filter(Boolean)));
+    const qualities = Array.from(new Set(songs.map((s) => formatQuality(s)).filter(Boolean)));
+    if (!qualities.length) return codecs[0] || null;
+    const q = qualities.length === 1 ? qualities[0] : `${qualities[0]} – ${qualities[qualities.length - 1]}`;
+    return codecs.length === 1 ? `${codecs[0]} ${q}` : q;
+  }, [album]);
+
   // Calculate total duration from songs if not provided by the backend
   const calculateTotalDuration = () => {
     if (!album) return 0;
@@ -86,7 +98,7 @@ export default function Album() {
       <div className="relative h-96 w-full overflow-hidden rounded-2xl">
         <Image
           alt={album ? album.name : "Album Cover"}
-          src={album ? `wora://${album.cover}` : "/coverArt.png"}
+          src={album ? coverUrl(album.cover) : "/coverArt.png"}
           fill
           loading="lazy"
           className="mask-b-from-30% object-cover object-center blur-xl"
@@ -96,7 +108,7 @@ export default function Album() {
             <div className="relative h-52 w-52 overflow-hidden rounded-xl shadow-lg transition duration-300">
               <Image
                 alt={album ? album.name : "Album Cover"}
-                src={album ? `wora://${album.cover}` : "/coverArt.png"}
+                src={album ? coverUrl(album.cover) : "/coverArt.png"}
                 fill
                 loading="lazy"
                 className="scale-[1.01] object-cover"
@@ -124,6 +136,12 @@ export default function Album() {
                     <IconClock size={14} stroke={2} />
                     {album ? convertTime(calculateTotalDuration()) : "--:--"}
                   </span>
+                  {albumQuality && (
+                    <>
+                      <IconCircleFilled stroke={2} size={5} />
+                      <span>{albumQuality}</span>
+                    </>
+                  )}
                 </p>
               </div>
               <div className="flex gap-2">
@@ -144,7 +162,7 @@ export default function Album() {
         </div>
       </div>
       <div className="pt-2">
-        <Songs library={album?.songs} disableScroll={true} />
+        <Songs library={album?.songs} disableScroll={true} showTrackNumbers />
       </div>
     </>
   );

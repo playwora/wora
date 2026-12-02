@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/tooltip";
 import { ArtistGridSkeleton } from "@/components/LoadingSkeletons";
 import ErrorBoundary from "@/components/ErrorBoundary";
+import { coverUrl } from "@/lib/media";
 
 type ArtistItem = {
   name: string;
@@ -321,7 +322,7 @@ export default function ArtistsPage() {
                         {artist.cover ? (
                           <Image
                             alt={artist.name}
-                            src={`wora://${artist.cover}`}
+                            src={coverUrl(artist.cover)}
                             fill
                             loading="lazy"
                             className="object-cover"
@@ -356,7 +357,7 @@ export default function ArtistsPage() {
                         {artist.cover ? (
                           <Image
                             alt={artist.name}
-                            src={`wora://${artist.cover}`}
+                            src={coverUrl(artist.cover)}
                             fill
                             loading="lazy"
                             className="object-cover"
@@ -391,7 +392,7 @@ export default function ArtistsPage() {
                         {artist.cover ? (
                           <Image
                             alt={artist.name}
-                            src={`wora://${artist.cover}`}
+                            src={coverUrl(artist.cover)}
                             fill
                             loading="lazy"
                             className="object-cover"

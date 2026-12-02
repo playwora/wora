@@ -16,6 +16,7 @@ import { usePlayer } from "@/context/playerContext";
 import Songs from "@/components/ui/songs";
 import { Button } from "@/components/ui/button";
 import Spinner from "@/components/ui/spinner";
+import { coverUrl } from "@/lib/media";
 
 type Album = {
   id: number;
@@ -146,28 +147,35 @@ export default function ArtistView() {
       });
   }, [router.query.name]);
 
+  // Albums in release order with their tracks in disc/track order, then any
+  // of the artist's songs that live on other albums (e.g. compilations).
+  const orderedSongs = React.useMemo(() => {
+    if (!artist) return [];
+    const fromAlbums = (artist.albumsWithSongs || []).flatMap((a: any) => a.songs || []);
+    const seen = new Set(fromAlbums.map((s: any) => s.id));
+    return [...fromAlbums, ...(artist.songs || []).filter((s: any) => !seen.has(s.id))];
+  }, [artist]);
+
   const playAllSongs = () => {
-    if (artist && artist.songs) {
-      setQueueAndPlay(artist.songs, 0);
+    if (orderedSongs.length) {
+      setQueueAndPlay(orderedSongs, 0, false);
     }
   };
 
   const playAllSongsAndShuffle = () => {
-    if (artist && artist.songs) {
-      setQueueAndPlay(artist.songs, 0, true);
+    if (orderedSongs.length) {
+      setQueueAndPlay(orderedSongs, 0, true);
     }
   };
 
   const playTopTrack = (trackName: string) => {
-    if (artist && artist.songs) {
-      const track = artist.songs.find(s => 
-        s.name.toLowerCase().includes(trackName.toLowerCase())
-      );
-      if (track) {
-        const index = artist.songs.indexOf(track);
-        setQueueAndPlay(artist.songs, index);
-      }
-    }
+    if (!orderedSongs.length) return;
+    const wanted = trackName.toLowerCase();
+    const index =
+      orderedSongs.findIndex((s: any) => s.name.toLowerCase() === wanted) >= 0
+        ? orderedSongs.findIndex((s: any) => s.name.toLowerCase() === wanted)
+        : orderedSongs.findIndex((s: any) => s.name.toLowerCase().includes(wanted));
+    if (index >= 0) setQueueAndPlay(orderedSongs, index);
   };
 
   const getArtistImage = () => {
@@ -189,7 +197,7 @@ export default function ArtistView() {
     if (artist?.albums && artist.albums.length > 0) {
       const albumWithCover = artist.albums.find((album) => album.cover);
       return albumWithCover
-        ? `wora://${albumWithCover.cover}`
+        ? coverUrl(albumWithCover.cover)
         : "/coverArt.png";
     }
     return "/coverArt.png";
@@ -524,7 +532,7 @@ export default function ArtistView() {
                     
                     // If it's the placeholder and we have the artist in library, use their album cover
                     if (imageUrl?.includes("2a96cbd8b46e442fc41c2b86b821562f") && libraryArtist?.cover) {
-                      imageUrl = `wora://${libraryArtist.cover}`;
+                      imageUrl = coverUrl(libraryArtist.cover);
                     }
                     
                     const isLocalImage = imageUrl?.startsWith("wora://");
@@ -591,7 +599,7 @@ export default function ArtistView() {
                   <Image
                     alt={album.name}
                     src={
-                      album.cover ? `wora://${album.cover}` : "/coverArt.png"
+                      album.cover ? coverUrl(album.cover) : "/coverArt.png"
                     }
                     fill
                     loading="lazy"

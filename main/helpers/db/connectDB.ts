@@ -1,1258 +1,166 @@
-import { and, eq, like, sql, or, exists, isNotNull } from "drizzle-orm";
-import { albums, songs, settings, playlistSongs, playlists } from "./schema";
-import fs from "fs";
-import { parseFile, selectCover } from "music-metadata";
-import path from "path";
+import { and, asc, eq, exists, inArray, or, sql } from "drizzle-orm";
 import { BetterSQLite3Database, drizzle } from "drizzle-orm/better-sqlite3";
-import * as schema from "./schema";
-import { sqlite } from "./createDB";
+import fs from "fs";
+import path from "path";
 import { app } from "electron";
+import * as schema from "./schema";
+import { albums, playlistSongs, playlists, settings, songs } from "./schema";
+import { sqlite } from "./createDB";
 
 export const db: BetterSQLite3Database<typeof schema> = drizzle(sqlite, {
   schema,
 });
 
-const APP_DATA = app.getPath("userData");
-const ART_DIR = path.join(APP_DATA, "utilities/uploads/covers");
+export const FAVOURITES_PLAYLIST_ID = 1;
 
-const audioExtensions = [
-  ".mp3",
-  ".mpeg",
-  ".opus",
-  ".ogg",
-  ".oga",
-  ".wav",
-  ".aac",
-  ".caf",
-  ".m4a",
-  ".m4b",
-  ".mp4",
-  ".weba",
-  ".webm",
-  ".dolby",
-  ".flac",
+const UPLOADS_DIR = path.join(app.getPath("userData"), "utilities/uploads");
+
+/* ------------------------------------------------------------------------ */
+/* Shared query fragments                                                    */
+/* ------------------------------------------------------------------------ */
+
+// Album track order: disc, then track number, then file name as tiebreaker.
+const trackOrder = (s: { discNumber: any; trackNumber: any; filePath: any }) => [
+  asc(sql`coalesce(${s.discNumber}, 1)`),
+  asc(sql`coalesce(${s.trackNumber}, 100000)`),
+  asc(s.filePath),
 ];
 
-const imageExtensions = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"];
+const albumDuration = sql<number>`(SELECT COALESCE(SUM(${songs.duration}), 0) FROM ${songs} WHERE ${songs.albumId} = ${albums.id})`;
 
-const processedImages = new Map();
+const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+const likeTerm = (query: string) => `%${escapeLike(query.trim())}%`;
+const likeCI = (column: any, term: string) =>
+  sql`${column} LIKE ${term} ESCAPE '\\'`;
 
-function isAudioFile(filePath: string): boolean {
-  return audioExtensions.includes(path.extname(filePath).toLowerCase());
-}
-
-function findFirstImageInDirectory(dir: string): string | null {
-  if (processedImages.has(dir)) {
-    return processedImages.get(dir);
-  }
-
-  try {
-    const files = fs.readdirSync(dir);
-    for (const file of files) {
-      const filePath = path.join(dir, file);
-      const stat = fs.statSync(filePath);
-      if (
-        stat.isFile() &&
-        imageExtensions.includes(path.extname(file).toLowerCase())
-      ) {
-        processedImages.set(dir, filePath);
-        return filePath;
-      }
-    }
-  } catch (error) {
-    console.error(`Error reading directory ${dir}:`, error);
-  }
-
-  processedImages.set(dir, null);
-  return null;
-}
-
-function readFilesRecursively(dir: string, batch = 100): string[] {
-  let results: string[] = [];
-  let stack = [dir];
-  let count = 0;
-
-  while (stack.length > 0 && count < batch) {
-    const currentDir = stack.pop();
-    try {
-      const items = fs.readdirSync(currentDir);
-
-      for (const item of items) {
-        const itemPath = path.join(currentDir, item);
-        try {
-          const stat = fs.statSync(itemPath);
-
-          if (stat.isDirectory()) {
-            stack.push(itemPath);
-          } else if (isAudioFile(itemPath)) {
-            results.push(itemPath);
-            count++;
-            if (count >= batch) break;
-          }
-        } catch (err) {
-          console.error(`Error accessing ${itemPath}:`, err);
-        }
-      }
-    } catch (err) {
-      console.error(`Error reading directory ${currentDir}:`, err);
-    }
-  }
-
-  return results;
-}
-
-function scanEntireLibrary(dir: string): string[] {
-  let results: string[] = [];
-
-  try {
-    const items = fs.readdirSync(dir);
-
-    const chunkSize = 50;
-    for (let i = 0; i < items.length; i += chunkSize) {
-      const chunk = items.slice(i, i + chunkSize);
-
-      for (const item of chunk) {
-        const itemPath = path.join(dir, item);
-        try {
-          const stat = fs.statSync(itemPath);
-          if (stat.isDirectory()) {
-            results.push(...scanEntireLibrary(itemPath));
-          } else if (isAudioFile(itemPath)) {
-            results.push(itemPath);
-          }
-        } catch (err) {
-          console.error(`Error accessing ${itemPath}:`, err);
-        }
-      }
-    }
-  } catch (err) {
-    console.error(`Error reading directory ${dir}:`, err);
-  }
-
-  return results;
-}
-
-export const getLibraryStats = async () => {
-  const songCount = await db.select({ count: sql`count(*)` }).from(songs);
-  const albumCount = await db.select({ count: sql`count(*)` }).from(albums);
-  const playlistCount = await db
-    .select({ count: sql`count(*)` })
-    .from(playlists);
-
-  return {
-    songs: songCount[0].count,
-    albums: albumCount[0].count,
-    playlists: playlistCount[0].count,
-  };
-};
+/* ------------------------------------------------------------------------ */
+/* Settings                                                                  */
+/* ------------------------------------------------------------------------ */
 
 export const getSettings = async () => {
-  const settings = await db.select().from(schema.settings).limit(1);
-  return settings[0];
+  const rows = await db.select().from(settings).limit(1);
+  return rows[0];
 };
 
-export const updateSettings = async (data: any) => {
-  const currentSettings = await db.select().from(settings);
-
-  if (currentSettings[0].profilePicture) {
-    try {
-      fs.unlinkSync(currentSettings[0].profilePicture);
-    } catch (error) {
-      console.error("Error deleting old profile picture:", error);
-    }
-  }
-
-  await db.update(settings).set({
-    name: data.name,
-    profilePicture: data.profilePicture,
-  });
-
-  return true;
-};
-
-export const getSongs = async (page: number = 1, limit: number = 30) => {
-  return await db.query.songs.findMany({
-    with: { album: true },
-    limit: limit,
-    offset: (page - 1) * limit,
-    orderBy: (songs, { asc }) => [asc(songs.name)],
-  });
-};
-
-export const getAlbums = async (page: number, limit: number = 15) => {
-  // Get albums with pagination
-  const albumsResult = await db
-    .select()
-    .from(albums)
-    .orderBy(albums.name)
-    .limit(limit)
-    .offset((page - 1) * limit);
-
-  // Get durations for these albums
-  const albumsWithDuration = await Promise.all(
-    albumsResult.map(async (album) => {
-      // Get total duration from songs in this album
-      const durationResult = await db
-        .select({ totalDuration: sql`SUM(${songs.duration})` })
-        .from(songs)
-        .where(eq(songs.albumId, album.id));
-
-      return {
-        ...album,
-        duration: durationResult[0]?.totalDuration || 0,
-      };
-    }),
-  );
-
-  return albumsWithDuration;
-};
-
-export const getPlaylists = async () => {
-  return await db.select().from(playlists);
-};
-
-export const createPlaylist = async (data: any) => {
-  let description: string;
-  let cover: string;
-
-  if (data.description) {
-    description = data.description;
-  } else {
-    description = "An epic playlist created by you.";
-  }
-
-  if (data.cover) {
-    cover = data.cover;
-  } else {
-    cover = null;
-  }
-
-  const playlist = await db.insert(playlists).values({
-    name: data.name,
-    description: description,
-    cover: cover,
-  });
-
-  return playlist;
-};
-
-export const deletePlaylist = async (data: { id: number }) => {
-  await db.transaction(async (tx) => {
-    // Remove all links in playlistSongs
-    await tx.delete(playlistSongs).where(eq(playlistSongs.playlistId, data.id));
-
-    // Now delete the playlist
-    const result = await tx.delete(playlists).where(eq(playlists.id, data.id));
-    if ("changes" in result && result.changes === 0) {
-      throw new Error(`Playlist ${data.id} not found`);
-    }
-  });
-
-  return { message: `Playlist ${data.id} deleted successfully` };
-};
-
-export const updatePlaylist = async (data: any) => {
-  let description: string;
-  let cover: string;
-
-  if (data.data.description) {
-    description = data.data.description;
-  } else {
-    description = "An epic playlist created by you.";
-  }
-
-  if (data.cover) {
-    cover = data.data.cover;
-  }
-
-  const playlist = await db
-    .update(playlists)
-    .set({
-      name: data.data.name,
-      description: description,
-      cover: cover,
-    })
-    .where(eq(playlists.id, data.id));
-
-  return playlist;
-};
-
-export const getAlbumWithSongs = async (id: number) => {
-  const albumWithSongs = await db.query.albums.findFirst({
-    where: eq(albums.id, id),
-    with: {
-      songs: {
-        with: { album: true },
-      },
-    },
-  });
-
-  if (albumWithSongs) {
-    // Calculate total duration from all songs in this album
-    const totalDuration = albumWithSongs.songs.reduce(
-      (total, song) => total + (song.duration || 0),
-      0,
-    );
-
-    return {
-      ...albumWithSongs,
-      duration: totalDuration,
-    };
-  }
-
-  return albumWithSongs;
-};
-
-export const getPlaylistWithSongs = async (id: number) => {
-  const playlistWithSongs = await db.query.playlists.findFirst({
-    where: eq(playlists.id, id),
-    with: {
-      songs: {
-        with: {
-          song: {
-            with: { album: true },
-          },
-        },
-      },
-    },
-  });
-
+/** Settings safe to hand to the renderer (no secrets). */
+export const getPublicSettings = async () => {
+  const s = await getSettings();
+  if (!s) return s;
+  const { lastFmApiSecret, lastFmSessionKey, ...rest } = s;
   return {
-    ...playlistWithSongs,
-    songs: playlistWithSongs.songs.map((playlistSong) => ({
-      ...playlistSong.song,
-      album: playlistSong.song.album,
-    })),
+    ...rest,
+    hasLastFmApiSecret: !!lastFmApiSecret,
+    lastFmConnected: !!lastFmSessionKey,
   };
 };
 
-export const isSongFavorite = async (file: string) => {
-  const song = await db.query.songs.findFirst({
-    where: eq(songs.filePath, file),
-  });
+export const updateSettings = async (data: {
+  name?: string;
+  profilePicture?: string | null;
+  enableDiscordRpc?: boolean;
+}) => {
+  const current = await getSettings();
+  if (!current) return false;
 
-  if (!song) return false;
+  const patch: Partial<typeof settings.$inferInsert> = {};
+  if (data.name !== undefined) patch.name = data.name;
+  if (data.enableDiscordRpc !== undefined) patch.enableDiscordRpc = data.enableDiscordRpc;
 
-  const isFavourite = await db.query.playlistSongs.findFirst({
-    where: and(
-      eq(playlistSongs.playlistId, 1),
-      eq(playlistSongs.songId, song.id),
-    ),
-  });
-
-  return !!isFavourite;
-};
-
-export const addToFavourites = async (songId: number) => {
-  const existingEntry = await db
-    .select()
-    .from(playlistSongs)
-    .where(
-      and(eq(playlistSongs.playlistId, 1), eq(playlistSongs.songId, songId)),
-    );
-
-  if (!existingEntry[0]) {
-    await db.insert(playlistSongs).values({
-      playlistId: 1,
-      songId,
-    });
-  } else {
-    await db
-      .delete(playlistSongs)
-      .where(
-        and(eq(playlistSongs.playlistId, 1), eq(playlistSongs.songId, songId)),
+  if (data.profilePicture !== undefined && data.profilePicture !== current.profilePicture) {
+    patch.profilePicture = data.profilePicture;
+    // Only delete the old picture when it is actually being replaced, and
+    // only if it lives in our own uploads folder.
+    const old = current.profilePicture;
+    if (old && path.resolve(old).startsWith(UPLOADS_DIR + path.sep)) {
+      fs.promises.unlink(old).catch((err) =>
+        console.error("Error deleting old profile picture:", err),
       );
+    }
   }
-};
 
-export const searchDB = async (query: string) => {
-  const lowerSearch = query.toLowerCase();
-
-  const searchAlbums = await db.query.albums.findMany({
-    where: like(albums.name, `%${lowerSearch}%`),
-    limit: 5,
-  });
-
-  const searchPlaylists = await db.query.playlists.findMany({
-    where: like(playlists.name, `%${lowerSearch}%`),
-    limit: 5,
-  });
-
-  const searchSongs = await db.query.songs.findMany({
-    where: like(songs.name, `%${lowerSearch}%`),
-    with: {
-      album: {
-        columns: {
-          id: true,
-          cover: true,
-        },
-      },
-    },
-    limit: 5,
-  });
-
-  // Search for artists by querying unique artist names from the albums table
-  const searchArtists = await db.query.albums.findMany({
-    where: like(albums.artist, `%${lowerSearch}%`),
-    columns: {
-      artist: true,
-    },
-    limit: 5,
-  });
-
-  // Remove duplicate artists by name
-  const uniqueArtists = Array.from(
-    new Set(searchArtists.map((a) => a.artist)),
-  ).map((name) => ({
-    name,
-  }));
-
-  return {
-    searchAlbums,
-    searchPlaylists,
-    searchSongs,
-    searchArtists: uniqueArtists,
-  };
-};
-
-export const addSongToPlaylist = async (playlistId: number, songId: number) => {
-  const checkIfExists = await db.query.playlistSongs.findFirst({
-    where: and(
-      eq(playlistSongs.playlistId, playlistId),
-      eq(playlistSongs.songId, songId),
-    ),
-  });
-
-  if (checkIfExists) return false;
-
-  await db.insert(playlistSongs).values({
-    playlistId,
-    songId,
-  });
-
+  if (Object.keys(patch).length) {
+    await db.update(settings).set(patch).where(eq(settings.id, current.id));
+  }
   return true;
 };
 
-export const removeSongFromPlaylist = async (
-  playlistId: number,
-  songId: number,
-) => {
-  await db
-    .delete(playlistSongs)
-    .where(
-      and(
-        eq(playlistSongs.playlistId, playlistId),
-        eq(playlistSongs.songId, songId),
-      ),
-    );
+/**
+ * Make sure the settings row and the Favourites playlist exist and point the
+ * library at `musicFolder`. Scanning is done separately by scanner.ts.
+ */
+export const setMusicFolder = async (musicFolder: string) => {
+  const fav = await db
+    .select()
+    .from(playlists)
+    .where(eq(playlists.id, FAVOURITES_PLAYLIST_ID));
+  if (!fav[0]) {
+    await db.insert(playlists).values({
+      id: FAVOURITES_PLAYLIST_ID,
+      name: "Favourites",
+      cover: null,
+      description: "Songs liked by you.",
+    });
+  }
 
-  return true;
+  const current = await getSettings();
+  if (current) {
+    await db.update(settings).set({ musicFolder }).where(eq(settings.id, current.id));
+  } else {
+    await db.insert(settings).values({ musicFolder });
+  }
 };
 
-export const getRandomLibraryItems = async () => {
-  const randomAlbums = await db
-    .select()
-    .from(albums)
-    .orderBy(sql`RANDOM()`)
-    .limit(10);
-
-  // Add duration calculation for albums
-  const albumsWithDuration = await Promise.all(
-    randomAlbums.map(async (album) => {
-      // Get total duration from songs in this album
-      const durationResult = await db
-        .select({ totalDuration: sql`SUM(${songs.duration})` })
-        .from(songs)
-        .where(eq(songs.albumId, album.id));
-
-      return {
-        ...album,
-        duration: durationResult[0]?.totalDuration || 0,
-      };
-    }),
-  );
-
-  const randomSongs = await db.query.songs.findMany({
-    with: { album: true },
-    limit: 10,
-    orderBy: sql`RANDOM()`,
-  });
-
+export const getLastFmSettings = async () => {
+  const s = await getSettings();
   return {
-    albums: albumsWithDuration,
-    songs: randomSongs,
+    lastFmUsername: s?.lastFmUsername ?? null,
+    lastFmSessionKey: s?.lastFmSessionKey ?? null,
+    enableLastFm: !!s?.enableLastFm,
+    scrobbleThreshold: s?.scrobbleThreshold ?? 50,
+    lastFmApiKey: s?.lastFmApiKey ?? null,
+    hasLastFmApiSecret: !!s?.lastFmApiSecret,
   };
 };
 
-// Added incremental loading support
-export const initializeData = async (
-  musicFolder: string,
-  incremental = false,
-) => {
-  if (!fs.existsSync(musicFolder)) {
-    console.error("Music folder does not exist:", musicFolder);
-    return false;
-  }
-
-  try {
-    // Add default playlist if it doesn't exist
-    const defaultPlaylist = await db
-      .select()
-      .from(playlists)
-      .where(eq(playlists.id, 1));
-
-    if (!defaultPlaylist[0]) {
-      await db.insert(playlists).values({
-        name: "Favourites",
-        cover: null,
-        description: "Songs liked by you.",
-      });
-    }
-
-    // Update settings
-    const existingSettings = await db
-      .select()
-      .from(settings)
-      .where(eq(settings.id, 1));
-
-    if (existingSettings[0]) {
-      await db.update(settings).set({ musicFolder }).where(eq(settings.id, 1));
-    } else {
-      await db.insert(settings).values({ musicFolder });
-    }
-
-    // Create art directory if it doesn't exist
-    if (!fs.existsSync(ART_DIR)) {
-      await fs.promises.mkdir(ART_DIR, { recursive: true });
-    }
-
-    // First pass: Just load metadata or do a full scan based on incremental flag
-    await processLibrary(musicFolder, incremental);
-
-    return true;
-  } catch (error) {
-    console.error("Error initializing data:", error);
-    return false;
-  }
+export const getLastFmCredentials = async () => {
+  const s = await getSettings();
+  return {
+    apiKey: s?.lastFmApiKey || process.env.LASTFM_API_KEY || "",
+    apiSecret: s?.lastFmApiSecret || process.env.LASTFM_API_SECRET || "",
+    sessionKey: s?.lastFmSessionKey || null,
+    username: s?.lastFmUsername || null,
+  };
 };
 
-// Batch process files to reduce memory usage and improve UI responsiveness
-async function processLibrary(musicFolder: string, incremental = false) {
-  const startTime = Date.now();
-  const dbFilePaths = await getAllFilePathsFromDb();
-
-  if (incremental) {
-    console.log("Starting incremental library scan...");
-
-    // Scan only the immediate music folder first to reduce initial delay
-    const initialBatch = scanImmediateDirectory(musicFolder);
-    const batchSize = 100; // Increased from 50 for better throughput
-
-    // Process the initial batch right away for quick UI updates
-    await processBatch(initialBatch, dbFilePaths);
-
-    // Process the rest of the library in the background
-    setTimeout(async () => {
-      // Use a more efficient scanning algorithm for the full scan
-      const allFiles = scanEntireLibrary(musicFolder);
-      console.log(`Found ${allFiles.length} files in music library`);
-
-      // Skip files we've already processed in the initial batch
-      for (let i = initialBatch.length; i < allFiles.length; i += batchSize) {
-        const batch = allFiles.slice(i, i + batchSize);
-        await processBatch(batch, dbFilePaths);
-
-        // Yield to UI thread periodically but not too often (increased from 10ms)
-        if (i % (batchSize * 5) === 0) {
-          await new Promise((resolve) => setTimeout(resolve, 30));
-        }
-      }
-
-      // Final cleanup - remove orphaned records
-      await cleanupOrphanedRecords(allFiles);
-
-      console.log(
-        `Library processing completed in ${(Date.now() - startTime) / 1000} seconds`,
-      );
-    }, 1000); // Reduced from 2000ms for faster startup
-  } else {
-    // Do full scan immediately if not incremental
-    const allFiles = scanEntireLibrary(musicFolder);
-    console.log(`Found ${allFiles.length} files in music library`);
-
-    // Process in larger batches since we're not concerned about UI responsiveness
-    const batchSize = 300; // Increased from 200 for better throughput
-
-    for (let i = 0; i < allFiles.length; i += batchSize) {
-      const batch = allFiles.slice(i, i + batchSize);
-      await processBatch(batch, dbFilePaths);
-
-      // Still yield occasionally to prevent potential lockups
-      if (i % (batchSize * 3) === 0) {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
-    }
-
-    await cleanupOrphanedRecords(allFiles);
-    console.log(
-      `Library processing completed in ${(Date.now() - startTime) / 1000} seconds`,
-    );
-  }
-}
-
-// Helper function to get all file paths from database
-async function getAllFilePathsFromDb(): Promise<Set<string>> {
-  const dbFiles = await db.select().from(songs);
-  return new Set(dbFiles.map((file) => file.filePath));
-}
-
-// Scan only the immediate directory for quick initial loading
-function scanImmediateDirectory(dir: string): string[] {
-  let results: string[] = [];
-
-  try {
-    const items = fs.readdirSync(dir);
-
-    // First collect all audio files in the current directory
-    for (const item of items) {
-      const itemPath = path.join(dir, item);
-      try {
-        const stat = fs.statSync(itemPath);
-        if (!stat.isDirectory() && isAudioFile(itemPath)) {
-          results.push(itemPath);
-        }
-      } catch (err) {
-        console.error(`Error accessing ${itemPath}:`, err);
-      }
-    }
-
-    // Then check immediate subdirectories (but not recursively)
-    for (const item of items) {
-      const itemPath = path.join(dir, item);
-      try {
-        const stat = fs.statSync(itemPath);
-        if (stat.isDirectory()) {
-          const subItems = fs.readdirSync(itemPath);
-          for (const subItem of subItems) {
-            const subItemPath = path.join(itemPath, subItem);
-            try {
-              const subStat = fs.statSync(subItemPath);
-              if (!subStat.isDirectory() && isAudioFile(subItemPath)) {
-                results.push(subItemPath);
-              }
-            } catch (err) {
-              console.error(`Error accessing ${subItemPath}:`, err);
-            }
-          }
-        }
-      } catch (err) {
-        console.error(`Error accessing ${itemPath}:`, err);
-      }
-    }
-  } catch (err) {
-    console.error(`Error reading directory ${dir}:`, err);
-  }
-
-  return results;
-}
-
-async function processBatch(files: string[], dbFilePaths: Set<string>) {
-  const albumCache = new Map();
-
-  for (const file of files) {
-    try {
-      if (!dbFilePaths.has(file)) {
-        // New file - add to database
-        await processAudioFile(file, albumCache);
-      }
-    } catch (error) {
-      console.error(`Error processing file ${file}:`, error);
-    }
-  }
-}
-
-async function processAudioFile(file: string, albumCache: Map<string, any>) {
-  try {
-    // Use more efficient metadata parsing with stripped options
-    const metadata = await parseFile(file, {
-      skipPostHeaders: true,
-      skipCovers: false, // Still need covers
-      duration: true,
-      includeChapters: false,
-    });
-
-    // Skip files with insufficient metadata
-    if (!metadata.common.title) {
-      return;
-    }
-
-    const albumFolder = path.dirname(file);
-    let artPath = null;
-
-    // Try to find album art in efficient order: embedded first, then folder
-    if (metadata.common.picture && metadata.common.picture.length > 0) {
-      const cover = selectCover(metadata.common.picture);
-      if (cover) {
-        artPath = await processEmbeddedArt(cover);
-      }
-    } else {
-      // Fall back to external images if no embedded art is found
-      const albumImage = findFirstImageInDirectory(albumFolder);
-      if (albumImage) {
-        artPath = await processAlbumArt(albumImage);
-      }
-    }
-
-    // Get or create album with better caching
-    let album;
-    const albumKey = `${metadata.common.album || "Unknown Album"}-${metadata.common.artist || "Unknown Artist"}`;
-
-    if (albumCache.has(albumKey)) {
-      album = albumCache.get(albumKey);
-    } else {
-      // Optimize the database lookup for album
-      const albumsFound = await db
-        .select()
-        .from(albums)
-        .where(eq(albums.name, metadata.common.album || "Unknown Album"));
-
-      if (albumsFound.length > 0) {
-        album = albumsFound[0];
-
-        // Update album if needed (only when data differs)
-        const albumArtist =
-          metadata.common.albumartist ||
-          metadata.common.artist ||
-          "Various Artists";
-        if (
-          album.artist !== albumArtist ||
-          album.year !== metadata.common.year ||
-          (artPath && album.cover !== artPath)
-        ) {
-          await db
-            .update(albums)
-            .set({
-              artist: albumArtist,
-              year: metadata.common.year,
-              cover: artPath || album.cover,
-            })
-            .where(eq(albums.id, album.id));
-
-          // Update cached version
-          album.artist = albumArtist;
-          album.year = metadata.common.year;
-          album.cover = artPath || album.cover;
-        }
-      } else {
-        // Create new album with a single transaction
-        const [newAlbum] = await db
-          .insert(albums)
-          .values({
-            name: metadata.common.album || "Unknown Album",
-            artist:
-              metadata.common.albumartist ||
-              metadata.common.artist ||
-              "Various Artists",
-            year: metadata.common.year,
-            cover: artPath,
-          })
-          .returning();
-
-        album = newAlbum;
-      }
-
-      albumCache.set(albumKey, album);
-    }
-
-    // Add the song using pre-calculated values to avoid repeated operations
-    await db.insert(songs).values({
-      filePath: file,
-      name: metadata.common.title,
-      artist: metadata.common.artist || "Unknown Artist",
-      duration: Math.round(metadata.format.duration || 0),
-      albumId: album.id,
-    });
-  } catch (error) {
-    console.error(`Error processing audio file ${file}:`, error);
-  }
-}
-
-async function processAlbumArt(imagePath: string): Promise<string> {
-  try {
-    // Use a shorter hash method for faster processing
-    const crypto = require("crypto");
-    const imageExt = path.extname(imagePath).slice(1);
-
-    // Generate hash from filename and modified time instead of reading the whole file
-    // This is much faster for large image files
-    const stats = fs.statSync(imagePath);
-    const hashInput = `${imagePath}-${stats.size}-${stats.mtimeMs}`;
-    const hash = crypto.createHash("md5").update(hashInput).digest("hex");
-
-    const artPath = path.join(ART_DIR, `${hash}.${imageExt}`);
-
-    // If the processed file already exists, return its path immediately
-    if (fs.existsSync(artPath)) {
-      return artPath;
-    }
-
-    // Only read the file if we need to process it
-    const imageData = fs.readFileSync(imagePath);
-
-    // For common image formats that don't need processing, just copy the file
-    if (imageExt.match(/^(jpe?g|png|webp)$/i)) {
-      await fs.promises.writeFile(artPath, imageData);
-      return artPath;
-    }
-
-    // For other formats, we might want to convert them (implementation depends on available modules)
-    // For now, just save as is
-    await fs.promises.writeFile(artPath, imageData);
-    return artPath;
-  } catch (error) {
-    console.error("Error processing album art:", error);
-    return null;
-  }
-}
-
-async function processEmbeddedArt(cover: any): Promise<string> {
-  try {
-    // If we don't have cover data, return early
-    if (!cover || !cover.data) {
-      return null;
-    }
-
-    // Generate a hash based on a small sample of the image data
-    // Using the full data can be slow for large embedded images
-    const sampleSize = Math.min(cover.data.length, 4096); // Sample first 4KB
-    const sampleBuffer = cover.data.slice(0, sampleSize);
-
-    const crypto = require("crypto");
-    const hash = crypto.createHash("md5").update(sampleBuffer).digest("hex");
-
-    const format = cover.format ? cover.format.split("/")[1] || "jpg" : "jpg";
-
-    const artPath = path.join(ART_DIR, `${hash}.${format}`);
-
-    // Skip writing if it already exists
-    if (fs.existsSync(artPath)) {
-      return artPath;
-    }
-
-    // Write the full image data
-    await fs.promises.writeFile(artPath, cover.data);
-    return artPath;
-  } catch (error) {
-    console.error("Error processing embedded art:", error);
-    return null;
-  }
-}
-
-async function cleanupOrphanedRecords(currentFiles: string[]) {
-  // Create a set of current file paths for faster lookups
-  const currentFilesSet = new Set(currentFiles);
-
-  // Get all songs from the database
-  const dbFiles = await db.select().from(songs);
-
-  // Find songs that no longer exist
-  const deletedFiles = dbFiles.filter(
-    (dbFile) => !currentFilesSet.has(dbFile.filePath),
-  );
-
-  if (deletedFiles.length > 0) {
-    console.log(`Removing ${deletedFiles.length} orphaned song records`);
-
-    // Delete in batches to avoid locking the database for too long
-    const batchSize = 50;
-    for (let i = 0; i < deletedFiles.length; i += batchSize) {
-      const batch = deletedFiles.slice(i, i + batchSize);
-
-      await db.transaction(async (tx) => {
-        for (const file of batch) {
-          await tx
-            .delete(playlistSongs)
-            .where(eq(playlistSongs.songId, file.id));
-          await tx.delete(songs).where(eq(songs.id, file.id));
-        }
-      });
-    }
-  }
-
-  // Clean up empty albums
-  const allAlbums = await db.select().from(albums);
-
-  for (const album of allAlbums) {
-    const songsInAlbum = await db
-      .select()
-      .from(songs)
-      .where(eq(songs.albumId, album.id));
-
-    if (songsInAlbum.length === 0) {
-      await db.delete(albums).where(eq(albums.id, album.id));
-    }
-  }
-}
-
-// Migrate database to add columns that might be missing
-export const migrateDatabase = async () => {
-  try {
-    console.log("Checking database schema for migrations...");
-
-    // Check if LastFM columns exist in settings table
-    const tableInfo = sqlite
-      .prepare("PRAGMA table_info(settings)")
-      .all() as Array<{ name: string }>;
-    const columnNames = tableInfo.map((col) => col.name);
-
-    const missingColumns = [];
-
-    // Check for lastFmUsername column
-    if (!columnNames.includes("lastFmUsername")) {
-      missingColumns.push("lastFmUsername TEXT");
-    }
-
-    // Check for lastFmSessionKey column
-    if (!columnNames.includes("lastFmSessionKey")) {
-      missingColumns.push("lastFmSessionKey TEXT");
-    }
-
-    // Check for enableLastFm column
-    if (!columnNames.includes("enableLastFm")) {
-      missingColumns.push("enableLastFm INTEGER DEFAULT 0");
-    }
-
-    // Check for scrobbleThreshold column
-    if (!columnNames.includes("scrobbleThreshold")) {
-      missingColumns.push("scrobbleThreshold INTEGER DEFAULT 50");
-    }
-
-    // Add missing columns if any
-    if (missingColumns.length > 0) {
-      console.log(
-        `Adding ${missingColumns.length} missing columns to settings table...`,
-      );
-
-      for (const columnDef of missingColumns) {
-        const alterSql = `ALTER TABLE settings ADD COLUMN ${columnDef}`;
-        sqlite.exec(alterSql);
-        console.log(`Added column: ${columnDef}`);
-      }
-
-      console.log("Database migration completed successfully.");
-    } else {
-      console.log("Database schema is up to date, no migration needed.");
-    }
-
-    return true;
-  } catch (error) {
-    console.error("Error during database migration:", error);
-    return false;
-  }
-};
-
-// Helper function to send messages to the renderer process
-function sendToRenderer(channel: string, data: any) {
-  try {
-    // Check if we have access to the webContents
-    const { BrowserWindow } = require("electron");
-    const win = BrowserWindow.getAllWindows()[0];
-    if (win && win.webContents) {
-      win.webContents.send(channel, data);
-    }
-  } catch (error) {
-    console.error(`Failed to send message to renderer: ${error}`);
-  }
-}
-
-export const getArtistWithAlbums = async (artist: string) => {
-  try {
-    if (!artist) {
-      console.log("Missing artist name in getArtistWithAlbums");
-      return {
-        name: "Unknown Artist",
-        albums: [],
-        albumsWithSongs: [],
-        songs: [],
-        stats: null,
-      };
-    }
-
-    // Get all albums by this artist
-    const artistAlbums = await db
-      .select()
-      .from(albums)
-      .where(eq(albums.artist, artist))
-      .orderBy(albums.year);
-
-    // Get all songs by this artist (across all albums)
-    const artistSongs = await db.query.songs.findMany({
-      where: eq(songs.artist, artist),
-      with: {
-        album: true,
-      },
-      orderBy: (songs, { asc }) => [asc(songs.name)],
-    });
-
-    // Group songs by albums for better organization
-    const albumsWithSongs = await Promise.all(
-      artistAlbums.map(async (album) => {
-        const albumSongs = await db.query.songs.findMany({
-          where: eq(songs.albumId, album.id),
-          with: {
-            album: true,
-          },
-          orderBy: (songs, { asc }) => [asc(songs.name)],
-        });
-
-        return {
-          ...album,
-          songs: albumSongs,
-        };
-      }),
-    );
-
-    // Calculate statistics
-    const totalDuration = artistSongs.reduce(
-      (sum, song) => sum + (song.duration || 0),
-      0,
-    );
-    const genres = new Set<string>();
-    const formats = new Set<string>();
-
-    // Extract genres and formats from songs
-    artistSongs.forEach((song) => {
-      if (song.filePath) {
-        const ext = song.filePath.split(".").pop()?.toUpperCase();
-        if (ext) formats.add(ext);
-      }
-    });
-
-    // Get year range
-    const years = artistAlbums.filter((a) => a.year).map((a) => a.year);
-    const yearRange =
-      years.length > 0
-        ? { start: Math.min(...years), end: Math.max(...years) }
-        : null;
-
-    // Get most played song (would need play count tracking, using random for now)
-    const topSongs = artistSongs.slice(0, 5).map((song) => ({
-      id: song.id,
-      name: song.name,
-      duration: song.duration,
-      album: song.album?.name || "Unknown Album",
-    }));
-
-    const stats = {
-      totalSongs: artistSongs.length,
-      totalAlbums: artistAlbums.length,
-      totalDuration,
-      genres: Array.from(genres),
-      formats: Array.from(formats),
-      yearRange,
-      topSongs,
-    };
-
-    return {
-      name: artist,
-      albums: artistAlbums,
-      albumsWithSongs: albumsWithSongs,
-      songs: artistSongs,
-      stats,
-    };
-  } catch (error) {
-    console.error(`Error in getArtistWithAlbums for "${artist}":`, error);
-    return {
-      name: artist || "Unknown Artist",
-      albums: [],
-      albumsWithSongs: [],
-      songs: [],
-      stats: null,
-    };
-  }
-};
-
-export const getAllArtists = async () => {
-  try {
-    const albumArtists = await db
-      .selectDistinct({ artist: albums.artist })
-      .from(albums)
-      .where(isNotNull(albums.artist));
-
-    const songArtists = await db
-      .selectDistinct({ artist: songs.artist })
-      .from(songs)
-      .where(isNotNull(songs.artist));
-
-    const artistNames = new Set<string>();
-    albumArtists.forEach((a) => {
-      if (a.artist) artistNames.add(a.artist);
-    });
-    songArtists.forEach((s) => {
-      if (s.artist) artistNames.add(s.artist);
-    });
-
-    const artistStats = await db
-      .select({
-        artist: albums.artist,
-        albumCount: sql<number>`COUNT(DISTINCT ${albums.id})`,
-        cover: sql<string>`MAX(${albums.cover})`,
-      })
-      .from(albums)
-      .where(isNotNull(albums.artist))
-      .groupBy(albums.artist);
-
-    const songStats = await db
-      .select({
-        artist: songs.artist,
-        songCount: sql<number>`COUNT(*)`,
-      })
-      .from(songs)
-      .where(isNotNull(songs.artist))
-      .groupBy(songs.artist);
-
-    const songCountMap = new Map<string, number>();
-    songStats.forEach((s) => {
-      if (s.artist) {
-        songCountMap.set(s.artist, Number(s.songCount));
-      }
-    });
-
-    // Combine the data
-    const artistsWithDetails = Array.from(artistNames).map((artistName) => {
-      const albumData = artistStats.find((a) => a.artist === artistName);
-      return {
-        name: artistName,
-        albumCount: albumData ? Number(albumData.albumCount) : 0,
-        songCount: songCountMap.get(artistName) || 0,
-        cover: albumData?.cover || null,
-      };
-    });
-
-    // Sort by artist name
-    return artistsWithDetails.sort((a, b) =>
-      a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
-    );
-  } catch (error) {
-    console.error("Error getting all artists:", error);
-    return [];
-  }
-};
-
-export const searchSongs = async (query: string) => {
-  if (!query || query.trim() === "") {
-    return [];
-  }
-
-  // Normalize the search query
-  const searchTerm = `%${query.toLowerCase().trim()}%`;
-
-  // Efficiently search for songs matching the query across name, artist and album name
-  const searchResults = await db.query.songs.findMany({
-    where: or(
-      like(songs.name, searchTerm),
-      like(songs.artist, searchTerm),
-      // Join with albums to search by album name
-      exists(
-        db
-          .select()
-          .from(albums)
-          .where(
-            and(eq(albums.id, songs.albumId), like(albums.name, searchTerm)),
-          ),
-      ),
-    ),
-    with: {
-      album: true,
-    },
-    // Limit to a reasonable number to avoid performance issues
-    limit: 100,
-    orderBy: (songs, { asc }) => [asc(songs.name)],
-  });
-
-  return searchResults;
-};
-
-export const getAlbumsWithDuration = async (
-  page: number = 1,
-  limit: number = 15,
-) => {
-  // Get albums with pagination, including a more efficient duration calculation
-  const albumsResult = await db
-    .select()
-    .from(albums)
-    .orderBy(albums.name)
-    .limit(limit)
-    .offset((page - 1) * limit);
-
-  // Get durations for these albums in a single batch query for better performance
-  const albumIds = albumsResult.map((album) => album.id);
-
-  // If no albums were found, return empty array
-  if (albumIds.length === 0) {
-    return [];
-  }
-
-  // Query total durations for all albums in a single database call
-  const durationResults = await db
-    .select({
-      albumId: songs.albumId,
-      totalDuration: sql`SUM(${songs.duration})`,
-    })
-    .from(songs)
-    .where(sql`${songs.albumId} IN (${albumIds.join(",")})`)
-    .groupBy(songs.albumId);
-
-  // Create a duration lookup map for efficient access
-  const durationMap = new Map();
-  durationResults.forEach((result) => {
-    durationMap.set(result.albumId, result.totalDuration || 0);
-  });
-
-  // Map the albums with their durations
-  const albumsWithDurations = albumsResult.map((album) => {
-    return {
-      ...album,
-      duration: durationMap.get(album.id) || 0,
-    };
-  });
-
-  return albumsWithDurations;
-};
-
-// Add these functions at the end of the file
-
-// LastFM related functions
 export const updateLastFmSettings = async (data: {
-  lastFmUsername: string;
-  lastFmSessionKey: string;
-  enableLastFm: boolean;
-  scrobbleThreshold: number;
+  lastFmUsername?: string | null;
+  lastFmSessionKey?: string | null;
+  enableLastFm?: boolean;
+  scrobbleThreshold?: number;
+  lastFmApiKey?: string | null;
+  lastFmApiSecret?: string | null;
 }) => {
   try {
-    const currentSettings = await db.select().from(settings);
-
-    if (currentSettings.length === 0) {
-      // Create new settings if none exist
-      await db.insert(settings).values({
-        lastFmUsername: data.lastFmUsername,
-        lastFmSessionKey: data.lastFmSessionKey,
-        enableLastFm: data.enableLastFm,
-        scrobbleThreshold: data.scrobbleThreshold || 50,
-      });
-    } else {
-      // Update existing settings
-      await db
-        .update(settings)
-        .set({
-          lastFmUsername: data.lastFmUsername,
-          lastFmSessionKey: data.lastFmSessionKey,
-          enableLastFm: data.enableLastFm,
-          scrobbleThreshold: data.scrobbleThreshold || 50,
-        })
-        .where(eq(settings.id, currentSettings[0].id));
+    const patch: Partial<typeof settings.$inferInsert> = {};
+    for (const key of [
+      "lastFmUsername",
+      "lastFmSessionKey",
+      "enableLastFm",
+      "lastFmApiKey",
+      "lastFmApiSecret",
+    ] as const) {
+      if (data[key] !== undefined) (patch as any)[key] = data[key];
+    }
+    if (data.scrobbleThreshold !== undefined) {
+      patch.scrobbleThreshold = Math.min(100, Math.max(50, data.scrobbleThreshold || 50));
     }
 
+    const current = await getSettings();
+    if (!current) {
+      await db.insert(settings).values(patch);
+    } else if (Object.keys(patch).length) {
+      await db.update(settings).set(patch).where(eq(settings.id, current.id));
+    }
     return true;
   } catch (error) {
     console.error("Error updating LastFM settings:", error);
@@ -1260,35 +168,400 @@ export const updateLastFmSettings = async (data: {
   }
 };
 
-export const getLastFmSettings = async () => {
-  try {
-    const settingsRow = await db
-      .select({
-        lastFmUsername: settings.lastFmUsername,
-        lastFmSessionKey: settings.lastFmSessionKey,
-        enableLastFm: settings.enableLastFm,
-        scrobbleThreshold: settings.scrobbleThreshold,
-      })
-      .from(settings)
-      .limit(1);
+/* ------------------------------------------------------------------------ */
+/* Library                                                                   */
+/* ------------------------------------------------------------------------ */
 
-    if (settingsRow.length === 0) {
-      return {
-        lastFmUsername: null,
-        lastFmSessionKey: null,
-        enableLastFm: false,
-        scrobbleThreshold: 50,
-      };
+export const getLibraryStats = async () => {
+  const row = sqlite
+    .prepare(
+      `SELECT (SELECT COUNT(*) FROM songs) AS songs,
+              (SELECT COUNT(*) FROM albums) AS albums,
+              (SELECT COUNT(*) FROM playlists) AS playlists`,
+    )
+    .get() as { songs: number; albums: number; playlists: number };
+  return row;
+};
+
+export const getSongs = async (page: number = 1, limit: number = 30) => {
+  return await db.query.songs.findMany({
+    with: { album: true },
+    limit,
+    offset: (Math.max(1, page) - 1) * limit,
+    orderBy: (s, { asc }) => [asc(sql`${s.name} COLLATE NOCASE`), asc(s.id)],
+  });
+};
+
+export const getAllSongs = async () => {
+  return await db.query.songs.findMany({
+    with: { album: true },
+    orderBy: (s, { asc }) => [asc(sql`${s.name} COLLATE NOCASE`), asc(s.id)],
+  });
+};
+
+export const getAlbumsWithDuration = async (page: number = 1, limit: number = 15) => {
+  return await db
+    .select({
+      id: albums.id,
+      name: albums.name,
+      artist: albums.artist,
+      year: albums.year,
+      cover: albums.cover,
+      duration: albumDuration,
+    })
+    .from(albums)
+    .orderBy(asc(sql`${albums.name} COLLATE NOCASE`), asc(albums.id))
+    .limit(limit)
+    .offset((Math.max(1, page) - 1) * limit);
+};
+
+// Kept for the existing "getAlbums" IPC channel.
+export const getAlbums = getAlbumsWithDuration;
+
+export const getAlbumWithSongs = async (id: number) => {
+  const album = await db.query.albums.findFirst({
+    where: eq(albums.id, Number(id)),
+    with: {
+      songs: {
+        with: { album: true },
+        orderBy: (s) => trackOrder(s),
+      },
+    },
+  });
+  if (!album) return null;
+
+  return {
+    ...album,
+    duration: album.songs.reduce((total, s) => total + (s.duration || 0), 0),
+  };
+};
+
+export const getRandomLibraryItems = async () => {
+  const randomAlbums = await db
+    .select({
+      id: albums.id,
+      name: albums.name,
+      artist: albums.artist,
+      year: albums.year,
+      cover: albums.cover,
+      duration: albumDuration,
+    })
+    .from(albums)
+    .orderBy(sql`RANDOM()`)
+    .limit(10);
+
+  const randomSongs = await db.query.songs.findMany({
+    with: { album: true },
+    limit: 10,
+    orderBy: sql`RANDOM()`,
+  });
+
+  return { albums: randomAlbums, songs: randomSongs };
+};
+
+/* ------------------------------------------------------------------------ */
+/* Search                                                                    */
+/* ------------------------------------------------------------------------ */
+
+export const searchDB = async (query: string) => {
+  if (!query?.trim()) {
+    return { searchAlbums: [], searchPlaylists: [], searchSongs: [], searchArtists: [] };
+  }
+  const term = likeTerm(query);
+
+  const searchAlbums = await db.query.albums.findMany({
+    where: likeCI(albums.name, term),
+    limit: 5,
+  });
+
+  const searchPlaylists = await db.query.playlists.findMany({
+    where: likeCI(playlists.name, term),
+    limit: 5,
+  });
+
+  const searchSongs = await db.query.songs.findMany({
+    where: likeCI(songs.name, term),
+    with: { album: true },
+    limit: 5,
+  });
+
+  const artistRows = sqlite
+    .prepare(
+      `SELECT name FROM (
+         SELECT artist AS name FROM albums WHERE artist LIKE ? ESCAPE '\\'
+         UNION
+         SELECT artist AS name FROM songs WHERE artist LIKE ? ESCAPE '\\'
+       ) WHERE name IS NOT NULL ORDER BY name COLLATE NOCASE LIMIT 5`,
+    )
+    .all(term, term) as { name: string }[];
+
+  return {
+    searchAlbums,
+    searchPlaylists,
+    searchSongs,
+    searchArtists: artistRows,
+  };
+};
+
+export const searchSongs = async (query: string) => {
+  if (!query?.trim()) return [];
+  const term = likeTerm(query);
+
+  return await db.query.songs.findMany({
+    where: or(
+      likeCI(songs.name, term),
+      likeCI(songs.artist, term),
+      exists(
+        db
+          .select({ one: sql`1` })
+          .from(albums)
+          .where(and(eq(albums.id, songs.albumId), likeCI(albums.name, term))),
+      ),
+    ),
+    with: { album: true },
+    limit: 100,
+    orderBy: (s, { asc }) => [asc(sql`${s.name} COLLATE NOCASE`)],
+  });
+};
+
+/* ------------------------------------------------------------------------ */
+/* Artists                                                                   */
+/* ------------------------------------------------------------------------ */
+
+export const getArtistWithAlbums = async (artist: string) => {
+  const empty = {
+    name: artist || "Unknown Artist",
+    albums: [],
+    albumsWithSongs: [],
+    songs: [],
+    stats: null,
+  };
+  if (!artist) return empty;
+
+  try {
+    const artistAlbums = await db.query.albums.findMany({
+      where: eq(albums.artist, artist),
+      orderBy: (a, { asc }) => [asc(a.year), asc(a.name)],
+      with: {
+        songs: {
+          with: { album: true },
+          orderBy: (s) => trackOrder(s),
+        },
+      },
+    });
+
+    const artistSongs = await db.query.songs.findMany({
+      where: eq(songs.artist, artist),
+      with: { album: true },
+      orderBy: (s, { asc }) => [asc(sql`${s.name} COLLATE NOCASE`)],
+    });
+
+    const totalDuration = artistSongs.reduce((sum, s) => sum + (s.duration || 0), 0);
+    const genres = new Set<string>();
+    const formats = new Set<string>();
+    for (const s of artistSongs) {
+      if (s.genre) genres.add(s.genre);
+      const ext = s.filePath?.split(".").pop()?.toUpperCase();
+      if (ext) formats.add(ext);
     }
 
-    return settingsRow[0];
-  } catch (error) {
-    console.error("Error getting LastFM settings:", error);
+    const years = artistAlbums.map((a) => a.year).filter((y): y is number => !!y);
+    const yearRange = years.length
+      ? { start: Math.min(...years), end: Math.max(...years) }
+      : null;
+
     return {
-      lastFmUsername: null,
-      lastFmSessionKey: null,
-      enableLastFm: false,
-      scrobbleThreshold: 50,
+      name: artist,
+      albums: artistAlbums.map(({ songs: _songs, ...a }) => a),
+      albumsWithSongs: artistAlbums,
+      songs: artistSongs,
+      stats: {
+        totalSongs: artistSongs.length,
+        totalAlbums: artistAlbums.length,
+        totalDuration,
+        genres: [...genres],
+        formats: [...formats],
+        yearRange,
+        topSongs: artistSongs.slice(0, 5).map((s) => ({
+          id: s.id,
+          name: s.name,
+          duration: s.duration,
+          album: s.album?.name || "Unknown Album",
+        })),
+      },
     };
+  } catch (error) {
+    console.error(`Error in getArtistWithAlbums for "${artist}":`, error);
+    return empty;
   }
+};
+
+export const getAllArtists = async () => {
+  try {
+    const rows = sqlite
+      .prepare(
+        `WITH names AS (
+           SELECT artist AS name FROM albums WHERE artist IS NOT NULL
+           UNION
+           SELECT artist AS name FROM songs WHERE artist IS NOT NULL
+         )
+         SELECT n.name AS name,
+                (SELECT COUNT(*) FROM albums a WHERE a.artist = n.name) AS albumCount,
+                (SELECT COUNT(*) FROM songs s WHERE s.artist = n.name) AS songCount,
+                COALESCE(
+                  (SELECT MAX(a.cover) FROM albums a WHERE a.artist = n.name),
+                  (SELECT MAX(a.cover) FROM songs s JOIN albums a ON a.id = s.albumId WHERE s.artist = n.name)
+                ) AS cover
+         FROM names n
+         ORDER BY n.name COLLATE NOCASE`,
+      )
+      .all();
+    return rows as { name: string; albumCount: number; songCount: number; cover: string | null }[];
+  } catch (error) {
+    console.error("Error getting all artists:", error);
+    return [];
+  }
+};
+
+/* ------------------------------------------------------------------------ */
+/* Playlists                                                                 */
+/* ------------------------------------------------------------------------ */
+
+export const getPlaylists = async () => {
+  return await db.select().from(playlists).orderBy(asc(playlists.id));
+};
+
+export const createPlaylist = async (data: {
+  name: string;
+  description?: string;
+  cover?: string | null;
+}) => {
+  return await db.insert(playlists).values({
+    name: data.name,
+    description: data.description || "An epic playlist created by you.",
+    cover: data.cover || null,
+  });
+};
+
+export const deletePlaylist = async (data: { id: number }) => {
+  if (Number(data.id) === FAVOURITES_PLAYLIST_ID) {
+    throw new Error("The Favourites playlist can't be deleted");
+  }
+
+  const [existing] = await db.select().from(playlists).where(eq(playlists.id, data.id));
+  if (!existing) throw new Error(`Playlist ${data.id} not found`);
+
+  db.transaction((tx) => {
+    tx.delete(playlistSongs).where(eq(playlistSongs.playlistId, data.id)).run();
+    tx.delete(playlists).where(eq(playlists.id, data.id)).run();
+  });
+
+  if (existing.cover && path.resolve(existing.cover).startsWith(UPLOADS_DIR + path.sep)) {
+    fs.promises.unlink(existing.cover).catch(() => undefined);
+  }
+
+  return { message: `Playlist ${data.id} deleted successfully` };
+};
+
+export const updatePlaylist = async (payload: {
+  id: number;
+  data: { name?: string; description?: string; cover?: string | null };
+}) => {
+  const { id, data } = payload;
+  const patch: Partial<typeof playlists.$inferInsert> = {};
+  if (data.name) patch.name = data.name;
+  if (data.description !== undefined) {
+    patch.description = data.description || "An epic playlist created by you.";
+  }
+  if (data.cover !== undefined) patch.cover = data.cover;
+
+  if (!Object.keys(patch).length) return true;
+  await db.update(playlists).set(patch).where(eq(playlists.id, id));
+  return true;
+};
+
+export const getPlaylistWithSongs = async (id: number) => {
+  const playlistId = Number(id);
+  const playlist = await db.query.playlists.findFirst({
+    where: eq(playlists.id, playlistId),
+  });
+  if (!playlist) return null;
+
+  // Keep the order songs were added in (rowid of the link table).
+  const links = sqlite
+    .prepare(`SELECT songId FROM playlistSongs WHERE playlistId = ? ORDER BY rowid`)
+    .all(playlistId) as { songId: number }[];
+  const ids = links.map((l) => l.songId);
+
+  const rows = ids.length
+    ? await db.query.songs.findMany({
+        where: inArray(songs.id, ids),
+        with: { album: true },
+      })
+    : [];
+  const byId = new Map(rows.map((r) => [r.id, r]));
+
+  return {
+    ...playlist,
+    songs: ids.map((i) => byId.get(i)).filter(Boolean),
+  };
+};
+
+export const addSongToPlaylist = async (playlistId: number, songId: number) => {
+  const result = sqlite
+    .prepare(`INSERT OR IGNORE INTO playlistSongs (playlistId, songId) VALUES (?, ?)`)
+    .run(playlistId, songId);
+  return result.changes > 0;
+};
+
+export const removeSongFromPlaylist = async (playlistId: number, songId: number) => {
+  await db
+    .delete(playlistSongs)
+    .where(and(eq(playlistSongs.playlistId, playlistId), eq(playlistSongs.songId, songId)));
+  return true;
+};
+
+/* ------------------------------------------------------------------------ */
+/* Favourites                                                                */
+/* ------------------------------------------------------------------------ */
+
+export const isSongFavorite = async (file: string) => {
+  const row = sqlite
+    .prepare(
+      `SELECT 1 FROM playlistSongs ps JOIN songs s ON s.id = ps.songId
+       WHERE ps.playlistId = ? AND s.filePath = ? LIMIT 1`,
+    )
+    .get(FAVOURITES_PLAYLIST_ID, file);
+  return !!row;
+};
+
+/** Toggle a song in Favourites. Returns the new favourite state. */
+export const addToFavourites = async (songId: number) => {
+  const added = await addSongToPlaylist(FAVOURITES_PLAYLIST_ID, songId);
+  if (!added) {
+    await removeSongFromPlaylist(FAVOURITES_PLAYLIST_ID, songId);
+  }
+  return added;
+};
+
+export const getSongsByIds = async (ids: number[]) => {
+  const clean = (Array.isArray(ids) ? ids : []).map(Number).filter(Number.isFinite);
+  if (!clean.length) return [];
+  const rows = [];
+  for (let i = 0; i < clean.length; i += 900) {
+    rows.push(
+      ...(await db.query.songs.findMany({
+        where: inArray(songs.id, clean.slice(i, i + 900)),
+        with: { album: true },
+      })),
+    );
+  }
+  return rows;
+};
+
+export const getSongByPath = async (filePath: string) => {
+  return await db.query.songs.findFirst({
+    where: eq(songs.filePath, filePath),
+    with: { album: true },
+  });
 };

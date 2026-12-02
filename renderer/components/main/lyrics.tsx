@@ -52,12 +52,14 @@ const Lyrics: React.FC<LyricsProps> = React.memo(
                 key={line.time}
                 id={`line-${line.time}`}
                 className={cn(
-                  currentLyric?.time === line.time
-                    ? "scale-125 font-semibold"
-                    : "opacity-40",
-                  "my-2 max-w-xl origin-left transform-gpu cursor-pointer rounded-xl p-4 lowercase transition-transform duration-700 hover:bg-black/5 dark:hover:bg-white/10",
+                  !isSyncedLyrics
+                    ? "opacity-80"
+                    : currentLyric?.time === line.time
+                      ? "scale-125 font-semibold"
+                      : "cursor-pointer opacity-40 hover:bg-black/5 dark:hover:bg-white/10",
+                  "my-2 max-w-xl origin-left transform-gpu rounded-xl p-4 lowercase transition-transform duration-700",
                 )}
-                onClick={() => onLyricClick(line.time)}
+                onClick={isSyncedLyrics ? () => onLyricClick(line.time) : undefined}
               >
                 {line.text}
               </p>

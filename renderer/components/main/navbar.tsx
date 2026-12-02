@@ -33,6 +33,7 @@ import { useRouter } from "next/router";
 import { usePlayer } from "@/context/playerContext";
 import Spinner from "@/components/ui/spinner";
 import { useTheme } from "next-themes";
+import { coverUrl } from "@/lib/media";
 
 type Settings = {
   name: string;
@@ -255,7 +256,7 @@ const Navbar = () => {
               <Link href="/settings">
                 <Avatar className="h-8 w-8">
                   <AvatarImage
-                    src={`${settings && settings.profilePicture ? "wora://" + settings.profilePicture : "/userPicture.png"}`}
+                    src={`${settings && settings.profilePicture ? coverUrl(settings.profilePicture) : "/userPicture.png"}`}
                   />
                 </Avatar>
               </Link>
@@ -363,7 +364,7 @@ const Navbar = () => {
                         <div className="relative h-12 w-12 overflow-hidden rounded-lg shadow-xl transition duration-300">
                           <Image
                             className="object-cover"
-                            src={`wora://${item.cover}`}
+                            src={coverUrl(item.cover)}
                             alt={item.name}
                             fill
                           />

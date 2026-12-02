@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import React from "react";
+import { coverUrl } from "@/lib/media";
 
 type Album = {
   id: string;
@@ -21,7 +22,7 @@ const AlbumCard: React.FC<AlbumCardProps> = ({ album }) => {
           <div className="relative w-full overflow-hidden rounded-xl pb-[100%] shadow-lg">
             <Image
               alt={album ? album.name : "Album Cover"}
-              src={`wora://${album.cover}`}
+              src={coverUrl(album.cover)}
               fill
               loading="lazy"
               className="z-10 cursor-pointer object-cover"

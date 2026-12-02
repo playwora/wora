@@ -34,6 +34,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import Songs from "@/components/ui/songs";
 import { ContextMenuItem } from "@/components/ui/context-menu";
+import { coverUrl } from "@/lib/media";
 
 // Form validation schema
 const formSchema = z.object({
@@ -207,7 +208,7 @@ export default function Playlist() {
         ) : (
           <Image
             alt={playlist.name}
-            src={playlist.cover ? "wora://" + playlist.cover : "/coverArt.png"}
+            src={playlist.cover ? coverUrl(playlist.cover) : "/coverArt.png"}
             fill
             loading="lazy"
             className="mask-b-from-30% object-cover object-center blur-xl"
@@ -222,7 +223,7 @@ export default function Playlist() {
                   playlist.id === 1
                     ? "/favouritesCoverArt.png"
                     : playlist.cover
-                      ? "wora://" + playlist.cover
+                      ? coverUrl(playlist.cover)
                       : "/coverArt.png"
                 }
                 fill
@@ -283,7 +284,7 @@ export default function Playlist() {
                     alt="album"
                     src={
                       playlist.cover
-                        ? "wora://" + playlist.cover
+                        ? coverUrl(playlist.cover)
                         : "/coverArt.png"
                     }
                     fill

@@ -26,6 +26,7 @@ import { IconArrowRight, IconPlus, IconX } from "@tabler/icons-react";
 import { useRouter } from "next/router";
 import { Button } from "@/components/ui/button";
 import Spinner from "@/components/ui/spinner";
+import { coverUrl } from "@/lib/media";
 
 const formSchema = z.object({
   name: z.string().min(2, {
@@ -122,7 +123,7 @@ export default function Playlists() {
                       pl.id === 1
                         ? "/favouritesCoverArt.png"
                         : pl.cover
-                          ? "wora://" + pl.cover
+                          ? coverUrl(pl.cover)
                           : "/coverArt.png"
                     }
                     fill

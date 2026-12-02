@@ -30,6 +30,7 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import albumCache from "@/lib/albumCache";
+import { coverUrl } from "@/lib/media";
 
 type ViewMode = "grid-large" | "grid-small" | "list";
 
@@ -646,7 +647,7 @@ export default function Albums() {
                         {album.cover ? (
                           <Image
                             alt={album.name}
-                            src={`wora://${album.cover}`}
+                            src={coverUrl(album.cover)}
                             fill
                             loading="lazy"
                             className="object-cover"

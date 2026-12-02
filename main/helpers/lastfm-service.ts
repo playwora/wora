@@ -1,678 +1,327 @@
-import { ipcMain } from "electron";
-import fetch from "node-fetch";
+import { BrowserWindow, app, ipcMain, shell } from "electron";
 import * as crypto from "crypto";
-import * as path from "path";
 import * as fs from "fs";
+import * as path from "path";
 import * as electronLog from "electron-log";
+import {
+  getLastFmCredentials,
+  getLastFmSettings,
+  updateLastFmSettings,
+} from "./db/connectDB";
+
+/*
+ * Last.fm integration.
+ *
+ * Talks to the Last.fm API directly using the user's own API account
+ * (https://www.last.fm/api/account/create). Authentication uses the
+ * desktop web-auth flow, so the user's Last.fm password never passes
+ * through Wora. The session key stays in the main process.
+ */
 
 const lastFmLogger = electronLog.create({ logId: "lastfm" });
 lastFmLogger.transports.file.fileName = "lastfm.log";
 lastFmLogger.transports.file.level = "info";
 
-const logLastFm = (
-  message: string,
-  data?: any,
-  level: "info" | "error" | "warn" = "info",
-) => {
-  const shouldLogToConsole = process.env.NODE_ENV !== "production";
-  switch (level) {
-    case "error":
-      lastFmLogger.error(message, data);
-      if (shouldLogToConsole) console.error(`[LastFm] ${message}`, data || "");
-      break;
-    case "warn":
-      lastFmLogger.warn(message, data);
-      if (shouldLogToConsole) console.warn(`[LastFm] ${message}`, data || "");
-      break;
-    default:
-      lastFmLogger.info(message, data);
-      if (shouldLogToConsole) console.log(`[LastFm] ${message}`, data || "");
+const log = (message: string, data?: unknown, level: "info" | "warn" | "error" = "info") => {
+  lastFmLogger[level](message, data ?? "");
+  if (process.env.NODE_ENV !== "production") {
+    console[level === "info" ? "log" : level](`[Last.fm] ${message}`, data ?? "");
   }
 };
 
 const API_URL = "https://ws.audioscrobbler.com/2.0/";
 
-const apiCache = new Map<string, { data: any; timestamp: number }>();
-const CACHE_TTL = 15 * 60 * 1000;
+type Params = Record<string, string>;
+type LastFmResult<T = any> = { ok: boolean; data?: T; error?: string; code?: number };
 
-const loadEnvVariables = () => {
+// The only error for which retrying a queued scrobble can never succeed.
+const INVALID_PARAMETERS = 6;
+
+const sign = (params: Params, secret: string) => {
+  const base = Object.keys(params)
+    .filter((k) => k !== "format" && k !== "callback")
+    .sort()
+    .map((k) => k + params[k])
+    .join("");
+  return crypto.createHash("md5").update(base + secret, "utf8").digest("hex");
+};
+
+async function call<T = any>(
+  method: string,
+  params: Params,
+  opts: { signed?: boolean; write?: boolean; session?: boolean } = {},
+): Promise<LastFmResult<T>> {
+  const creds = await getLastFmCredentials();
+  if (!creds.apiKey) return { ok: false, error: "Last.fm API key is not configured" };
+  if ((opts.signed || opts.session) && !creds.apiSecret) {
+    return { ok: false, error: "Last.fm API secret is not configured" };
+  }
+  if (opts.session && !creds.sessionKey) {
+    return { ok: false, error: "Not connected to Last.fm" };
+  }
+
+  const all: Params = { ...params, method, api_key: creds.apiKey };
+  if (opts.session) all.sk = creds.sessionKey!;
+  if (opts.signed || opts.session) all.api_sig = sign(all, creds.apiSecret);
+  all.format = "json";
+
+  const body = new URLSearchParams(all);
+
   try {
-    const envPath = path.join(process.cwd(), ".env.local");
-    if (!fs.existsSync(envPath)) return false;
-
-    logLastFm(`Loading environment variables from ${envPath}`);
-    const envContent = fs.readFileSync(envPath, "utf-8");
-
-    envContent.split("\n").forEach((line) => {
-      const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*)?\s*$/);
-      if (match) {
-        const key = match[1];
-        let value = match[2] || "";
-        if (
-          value.length > 0 &&
-          value.charAt(0) === '"' &&
-          value.charAt(value.length - 1) === '"'
-        ) {
-          value = value.replace(/^"|"$/g, "");
-        }
-        process.env[key] = value;
-      }
-    });
-    return true;
-  } catch (error) {
-    logLastFm("Error loading environment variables", error, "error");
-    return false;
-  }
-};
-
-if (process.env.NODE_ENV !== "production") {
-  loadEnvVariables();
-}
-
-const DEV_API_KEY = process.env.LASTFM_API_KEY || "";
-const DEV_API_SECRET = process.env.LASTFM_API_SECRET || "";
-
-if (process.env.NODE_ENV !== "production") {
-  if (!DEV_API_KEY || !DEV_API_SECRET) {
-    logLastFm(
-      "WARNING: Last.fm API credentials not found in environment variables",
-      null,
-      "warn",
-    );
-  }
-}
-
-const useBackend = process.env.NODE_ENV === "production" || 
-                   process.env.USE_BACKEND === "true" ||
-                   (!DEV_API_KEY || !DEV_API_SECRET);
-
-// Get the backend URL based on environment
-const getBackendUrl = (): string => {
-  return process.env.NODE_ENV === "production"
-    ? "https://wora-ten.vercel.app"
-    : "http://localhost:3000";
-};
-
-/**
- * Forward Last.fm requests to the Vercel backend
- */
-const forwardToBackend = async (
-  endpoint: string,
-  method: string = "GET",
-  body?: any,
-) => {
-  try {
-    const baseUrl = getBackendUrl();
-    const url = `${baseUrl}/api/lastfm/${endpoint}`;
-
-    const options: any = {
-      method,
-      headers: {
-        "Content-Type": "application/json",
-      },
-    };
-
-    if (body && method === "POST") {
-      options.body = JSON.stringify(body);
-    }
-
-    const response = await fetch(url, options);
-    return await response.json();
-  } catch (error) {
-    logLastFm("Error forwarding request to backend", error, "error");
-    return {
-      success: false,
-      error: "Failed to communicate with the backend API",
-    };
-  }
-};
-
-/**
- * Generate a signature for Last.fm API
- */
-const generateSignature = (params: Record<string, string>): string => {
-  // Remove format and callback parameters
-  const filteredParams = { ...params };
-  delete filteredParams.format;
-  delete filteredParams.callback;
-
-  // Sort parameters alphabetically by name
-  const sortedKeys = Object.keys(filteredParams).sort();
-
-  // Concatenate parameters
-  let signatureStr = "";
-  for (const key of sortedKeys) {
-    signatureStr += key + filteredParams[key];
-  }
-
-  // Append secret
-  signatureStr += DEV_API_SECRET;
-
-  // Create MD5 hash
-  return crypto.createHash("md5").update(signatureStr).digest("hex");
-};
-
-/**
- * Make a direct request to Last.fm API
- */
-const makeLastFmRequest = async (
-  params: Record<string, string>,
-  isAuthRequest: boolean = false,
-): Promise<any> => {
-  try {
-    // Always add these parameters
-    const requestParams: Record<string, string> = {
-      ...params,
-      api_key: DEV_API_KEY,
-      format: "json",
-    };
-
-    // If this is an authenticated request, add signature
-    if (isAuthRequest) {
-      requestParams.api_sig = generateSignature(requestParams);
-    }
-
-    // Build query string
-    const queryString = Object.entries(requestParams)
-      .map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
-      .join("&");
-
-    // Make the request
-    const url = `${API_URL}?${queryString}`;
-
-    const response = await fetch(url, {
-      method: "POST",
-    });
-
-    const data = await response.json();
-
-    // Check for errors
-    if (data.error) {
-      logLastFm(`API Error ${data.error}: ${data.message}`, null, "error");
-      return {
-        success: false,
-        error: data.message,
-        code: data.error,
-      };
-    }
-
-    return data;
-  } catch (error) {
-    logLastFm("Error making Last.fm API request", error, "error");
-    return {
-      success: false,
-      error: "Error making Last.fm API request",
-    };
-  }
-};
-
-/**
- * Generate MD5 hash for password authentication
- */
-const getMD5Auth = (username: string, password: string): string => {
-  const authString = username.toLowerCase() + password;
-  return crypto.createHash("md5").update(authString).digest("hex");
-};
-
-/**
- * Initialize Last.fm IPC handlers
- */
-export const initializeLastFmHandlers = () => {
-  // Handler for log messages from renderer process - simplified to avoid duplicate logging
-  ipcMain.on("lastfm:log", (_, data) => {
-    const { level, message } = data;
-    if (!level || !message) return;
-
-    // Just pass to the right logger method
-    switch (level) {
-      case "error":
-        lastFmLogger.error(message);
-        break;
-      case "warn":
-        lastFmLogger.warn(message);
-        break;
-      default:
-        lastFmLogger.info(message);
-    }
-  });
-
-  // Handle authentication requests
-  ipcMain.handle(
-    "lastfm:authenticate",
-    async (_, username: string, password: string) => {
-      try {
-        // In production, use the backend API
-        if (useBackend) {
-          const response = await forwardToBackend("auth", "POST", {
-            username,
-            password,
-          });
-
-          if (!response.success) {
-            logLastFm("Authentication error", response.error, "error");
-          }
-          return response;
-        }
-        // In development, call Last.fm API directly
-        else {
-          // Use the mobile session API for desktop auth
-          const params = {
-            method: "auth.getMobileSession",
-            username: username,
-            password: password,
-          };
-
-          const response = await makeLastFmRequest(params, true);
-
-          if (response.error) {
-            return {
-              success: false,
-              error: response.error,
-            };
-          }
-
-          // Return success with session
-          return {
-            success: true,
-            session: response.session,
-          };
-        }
-      } catch (error) {
-        logLastFm("Error in authentication", error, "error");
-        return {
-          success: false,
-          error: "Internal error during authentication",
-        };
-      }
-    },
-  );
-
-  // Handle "now playing" updates
-  ipcMain.handle("lastfm:updateNowPlaying", async (_, data) => {
-    try {
-      const { sessionKey, artist, track, album, duration } = data;
-
-      if (!sessionKey || !artist || !track) {
-        return { success: false, error: "Missing required parameters" };
-      }
-
-      // Use backend or direct API based on environment
-      if (useBackend) {
-        const response = await forwardToBackend("now-playing", "POST", data);
-        if (!response.success) {
-          logLastFm("Error updating now playing", response.error, "error");
-        }
-        return response;
-      } else {
-        // Call Last.fm API directly
-        const params: Record<string, string> = {
-          method: "track.updateNowPlaying",
-          artist,
-          track,
-          sk: sessionKey,
-        };
-
-        // Add optional parameters if available
-        if (album) params.album = album;
-        if (duration) params.duration = duration;
-
-        const response = await makeLastFmRequest(params, true);
-
-        if (response.error) {
-          return {
-            success: false,
-            error: response.message || "Failed to update now playing",
-          };
-        }
-
-        return {
-          success: true,
-        };
-      }
-    } catch (error) {
-      logLastFm("Error in updateNowPlaying", error, "error");
-      return {
-        success: false,
-        error: "Internal error updating now playing status",
-      };
-    }
-  });
-
-  // Handle track scrobbling - simplified error handling
-  ipcMain.handle("lastfm:scrobbleTrack", async (_, data) => {
-    try {
-      const { sessionKey, artist, track, album, timestamp, duration } = data;
-
-      if (!sessionKey || !artist || !track) {
-        return { success: false, error: "Missing required parameters" };
-      }
-
-      // Use backend or direct API based on environment
-      if (useBackend) {
-        const response = await forwardToBackend("scrobble", "POST", data);
-        if (!response.success) {
-          logLastFm("Error scrobbling track", response.error, "error");
-        }
-        return response;
-      } else {
-        // Call Last.fm API directly
-        const params: Record<string, string> = {
-          method: "track.scrobble",
-          artist,
-          track,
-          timestamp: timestamp || Math.floor(Date.now() / 1000).toString(),
-          sk: sessionKey,
-        };
-
-        // Add optional parameters if available
-        if (album) params.album = album;
-        if (duration) params.duration = duration;
-
-        const response = await makeLastFmRequest(params, true);
-
-        if (response.error) {
-          return {
-            success: false,
-            error: response.message || "Failed to scrobble track",
-          };
-        }
-
-        return {
-          success: true,
-        };
-      }
-    } catch (error) {
-      logLastFm("Error in scrobbleTrack", error, "error");
-      return { success: false, error: "Internal error scrobbling track" };
-    }
-  });
-
-  // Handle get user info - simplified
-  ipcMain.handle("lastfm:getUserInfo", async (_, username, sessionKey) => {
-    try {
-      if (!username) {
-        return { success: false, error: "Username is required" };
-      }
-
-      // Use backend or direct API based on environment
-      if (useBackend) {
-        const response = await forwardToBackend(
-          `user-info?username=${encodeURIComponent(username)}&sessionKey=${encodeURIComponent(sessionKey || "")}`,
-        );
-
-        if (!response.success) {
-          logLastFm("Error getting user info", response.error, "error");
-        }
-        return response;
-      } else {
-        // Call Last.fm API directly
-        const params: Record<string, string> = {
-          method: "user.getInfo",
-          user: username,
-        };
-
-        // Add session key if available for private data
-        if (sessionKey) params.sk = sessionKey;
-
-        const response = await makeLastFmRequest(params, !!sessionKey);
-
-        if (response.error) {
-          return {
-            success: false,
-            error: response.message || "Failed to get user info",
-          };
-        }
-
-        return {
-          success: true,
-          user: response.user,
-        };
-      }
-    } catch (error) {
-      logLastFm("Error in getUserInfo", error, "error");
-      return { success: false, error: "Internal error getting user info" };
-    }
-  });
-
-  // Handle get track info - simplified
-  ipcMain.handle("lastfm:getTrackInfo", async (_, artist, track, username) => {
-    try {
-      if (!artist || !track) {
-        return { success: false, error: "Artist and track are required" };
-      }
-
-      // Use backend or direct API based on environment
-      if (useBackend) {
-        // Create query string
-        let query = `artist=${encodeURIComponent(artist)}&track=${encodeURIComponent(track)}`;
-        if (username) {
-          query += `&username=${encodeURIComponent(username)}`;
-        }
-
-        // Forward track info request to backend
-        const response = await forwardToBackend(`track-info?${query}`);
-        if (!response.success) {
-          logLastFm("Error getting track info", response.error, "error");
-        }
-        return response;
-      } else {
-        // Call Last.fm API directly
-        const params: Record<string, string> = {
-          method: "track.getInfo",
-          artist,
-          track,
-        };
-
-        // Add username if available for loved status
-        if (username) params.username = username;
-
-        const response = await makeLastFmRequest(params, false);
-
-        if (response.error) {
-          return {
-            success: false,
-            error: response.message || "Failed to get track info",
-          };
-        }
-
-        return {
-          success: true,
-          track: response.track,
-        };
-      }
-    } catch (error) {
-      logLastFm("Error in getTrackInfo", error, "error");
-      return { success: false, error: "Internal error getting track info" };
-    }
-  });
-
-  // Handle get artist info
-  ipcMain.handle("lastfm:getArtistInfo", async (_, artist) => {
-    try {
-      if (!artist) {
-        return { success: false, error: "Artist name is required" };
-      }
-
-      // Use backend or direct API based on environment
-      if (useBackend) {
-        const query = `artist=${encodeURIComponent(artist)}`;
-        const response = await forwardToBackend(`artist-info?${query}`);
-        if (!response.success) {
-          logLastFm("Error getting artist info", response.error, "error");
-        }
-        return response;
-      } else {
-        const params: Record<string, string> = {
-          method: "artist.getInfo",
-          artist,
-          autocorrect: "1",
-        };
-
-        const response = await makeLastFmRequest(params, false);
-
-        if (response.error) {
-          return {
-            success: false,
-            error: response.message || "Failed to get artist info",
-          };
-        }
-
-        return {
-          success: true,
-          artist: response.artist,
-        };
-      }
-    } catch (error) {
-      logLastFm("Error in getArtistInfo", error, "error");
-      return { success: false, error: "Internal error getting artist info" };
-    }
-  });
-
-  // Handle get artist top tracks
-  ipcMain.handle("lastfm:getArtistTopTracks", async (_, artist) => {
-    try {
-      if (!artist) {
-        return { success: false, error: "Artist name is required" };
-      }
-
-      // Use backend or direct API based on environment
-      if (useBackend) {
-        const query = `artist=${encodeURIComponent(artist)}`;
-        const response = await forwardToBackend(`artist-top-tracks?${query}`);
-        if (!response.success) {
-          logLastFm("Error getting artist top tracks", response.error, "error");
-        }
-        return response;
-      } else {
-        const params: Record<string, string> = {
-          method: "artist.getTopTracks",
-          artist,
-          limit: "10",
-          autocorrect: "1",
-        };
-
-        const response = await makeLastFmRequest(params, false);
-
-        if (response.error) {
-          return {
-            success: false,
-            error: response.message || "Failed to get top tracks",
-          };
-        }
-
-        return {
-          success: true,
-          toptracks: response.toptracks,
-        };
-      }
-    } catch (error) {
-      logLastFm("Error in getArtistTopTracks", error, "error");
-      return { success: false, error: "Internal error getting top tracks" };
-    }
-  });
-
-  // Handle get similar artists
-  ipcMain.handle("lastfm:getSimilarArtists", async (_, artist) => {
-    try {
-      if (!artist) {
-        return { success: false, error: "Artist name is required" };
-      }
-
-      // Use backend or direct API based on environment
-      if (useBackend) {
-        const query = `artist=${encodeURIComponent(artist)}`;
-        const response = await forwardToBackend(`similar-artists?${query}`);
-        if (!response.success) {
-          logLastFm("Error getting similar artists", response.error, "error");
-        }
-        return response;
-      } else {
-        const params: Record<string, string> = {
-          method: "artist.getSimilar",
-          artist,
-          limit: "6",
-          autocorrect: "1",
-        };
-
-        const response = await makeLastFmRequest(params, false);
-
-        if (response.error) {
-          return {
-            success: false,
-            error: response.message || "Failed to get similar artists",
-          };
-        }
-
-        return {
-          success: true,
-          similarartists: response.similarartists,
-        };
-      }
-    } catch (error) {
-      logLastFm("Error in getSimilarArtists", error, "error");
-      return { success: false, error: "Internal error getting similar artists" };
-    }
-  });
-
-  // Handle love/unlove track - simplified
-  ipcMain.handle("lastfm:loveTrack", async (_, data) => {
-    try {
-      const { sessionKey, artist, track, love } = data;
-
-      if (!sessionKey || !artist || !track || love === undefined) {
-        return { success: false, error: "Missing required parameters" };
-      }
-
-      const action = love ? "love" : "unlove";
-
-      // Use backend or direct API based on environment
-      if (useBackend) {
-        const response = await forwardToBackend("track-action", "POST", {
-          sessionKey,
-          artist,
-          track,
-          action,
+    const res = opts.write
+      ? await fetch(API_URL, {
+          method: "POST",
+          body,
+          headers: { "User-Agent": `Wora/${app.getVersion()}` },
+        })
+      : await fetch(`${API_URL}?${body.toString()}`, {
+          headers: { "User-Agent": `Wora/${app.getVersion()}` },
         });
 
-        if (!response.success) {
-          logLastFm(`Error ${action} track`, response.error, "error");
-        }
-        return response;
-      } else {
-        // Call Last.fm API directly
-        const params: Record<string, string> = {
-          method: `track.${action}`,
-          artist,
-          track,
-          sk: sessionKey,
-        };
-
-        const response = await makeLastFmRequest(params, true);
-
-        if (response.error) {
-          return {
-            success: false,
-            error: response.message || `Failed to ${action} track`,
-          };
-        }
-
-        return {
-          success: true,
-        };
-      }
-    } catch (error) {
-      logLastFm("Error in loveTrack", error, "error");
-      return {
-        success: false,
-        error: `Internal error processing track love/unlove`,
-      };
+    const data: any = await res.json().catch(() => ({}));
+    if (data?.error) {
+      return { ok: false, error: data.message || "Last.fm error", code: data.error };
     }
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}`, code: res.status };
+    return { ok: true, data };
+  } catch (error: any) {
+    return { ok: false, error: error?.message || "Network error" };
+  }
+}
+
+/* ------------------------------------------------------------------------ */
+/* Offline scrobble queue                                                    */
+/* ------------------------------------------------------------------------ */
+
+type PendingScrobble = {
+  artist: string;
+  track: string;
+  album?: string;
+  albumArtist?: string;
+  duration?: string;
+  trackNumber?: string;
+  timestamp: string;
+};
+
+const QUEUE_FILE = path.join(app.getPath("userData"), "lastfm-scrobble-queue.json");
+const MAX_QUEUE = 2000;
+
+const readQueue = (): PendingScrobble[] => {
+  try {
+    return JSON.parse(fs.readFileSync(QUEUE_FILE, "utf8"));
+  } catch {
+    return [];
+  }
+};
+
+const writeQueue = (q: PendingScrobble[]) => {
+  try {
+    fs.writeFileSync(QUEUE_FILE, JSON.stringify(q.slice(-MAX_QUEUE)));
+  } catch (err) {
+    log("Failed to persist scrobble queue", err, "error");
+  }
+};
+
+let flushing = false;
+
+/** Submit queued scrobbles in batches of up to 50 (Last.fm's limit). */
+async function flushQueue() {
+  if (flushing) return;
+  flushing = true;
+  try {
+    let queue = readQueue();
+    while (queue.length) {
+      const batch = queue.slice(0, 50);
+      const params: Params = {};
+      batch.forEach((s, i) => {
+        params[`artist[${i}]`] = s.artist;
+        params[`track[${i}]`] = s.track;
+        params[`timestamp[${i}]`] = s.timestamp;
+        if (s.album) params[`album[${i}]`] = s.album;
+        if (s.albumArtist) params[`albumArtist[${i}]`] = s.albumArtist;
+        if (s.duration) params[`duration[${i}]`] = s.duration;
+        if (s.trackNumber) params[`trackNumber[${i}]`] = s.trackNumber;
+      });
+
+      const res = await call("track.scrobble", params, { session: true, write: true });
+      if (!res.ok && res.code !== INVALID_PARAMETERS) {
+        // Offline, Last.fm down, or a credentials problem the user can fix:
+        // keep everything for later.
+        log("Scrobble batch deferred", res.error, "warn");
+        break;
+      }
+      if (!res.ok) log("Scrobble batch rejected as invalid; dropping", res.error, "error");
+
+      queue = queue.slice(batch.length);
+      writeQueue(queue);
+    }
+  } finally {
+    flushing = false;
+  }
+}
+
+/* ------------------------------------------------------------------------ */
+/* IPC                                                                       */
+/* ------------------------------------------------------------------------ */
+
+const broadcastSettingsChanged = () => {
+  for (const win of BrowserWindow.getAllWindows()) {
+    win.webContents.send("lastFmSettingsChanged");
+  }
+};
+
+const toResponse = <T>(res: LastFmResult<T>, pick: (d: T) => object) =>
+  res.ok ? { success: true, ...pick(res.data) } : { success: false, error: res.error };
+
+export const initializeLastFmHandlers = () => {
+  ipcMain.on("lastfm:log", (_, data) => {
+    const { level, message } = data || {};
+    if (!message) return;
+    log(String(message), undefined, level === "error" || level === "warn" ? level : "info");
   });
 
-  // Log initialization only in development
-  if (process.env.NODE_ENV !== "production") {
-    logLastFm(
-      `Using ${useBackend ? "backend API" : "direct API calls"} for Last.fm`,
+  // Step 1 of web auth: get a request token and send the user to approve it.
+  ipcMain.handle("lastfm:startAuth", async () => {
+    const res = await call<{ token: string }>("auth.getToken", {}, { signed: true });
+    if (!res.ok) return { success: false, error: res.error };
+
+    const { apiKey } = await getLastFmCredentials();
+    const url = `https://www.last.fm/api/auth/?api_key=${encodeURIComponent(apiKey)}&token=${encodeURIComponent(res.data.token)}`;
+    await shell.openExternal(url);
+    return { success: true, token: res.data.token };
+  });
+
+  // Step 2: exchange the approved token for a session. Returns
+  // { pending: true } while the user hasn't approved yet.
+  ipcMain.handle("lastfm:completeAuth", async (_, token: string) => {
+    if (!token) return { success: false, error: "Missing token" };
+    const res = await call<{ session: { name: string; key: string } }>(
+      "auth.getSession",
+      { token },
+      { signed: true },
     );
-  }
+    if (!res.ok) {
+      // 14 = token not yet authorised, 15 = token expired
+      if (res.code === 14) return { success: false, pending: true };
+      return { success: false, error: res.error };
+    }
+
+    await updateLastFmSettings({
+      lastFmUsername: res.data.session.name,
+      lastFmSessionKey: res.data.session.key,
+      enableLastFm: true,
+    });
+    log(`Connected as ${res.data.session.name}`);
+    broadcastSettingsChanged();
+    flushQueue();
+    return { success: true, username: res.data.session.name };
+  });
+
+  ipcMain.handle("lastfm:logout", async () => {
+    await updateLastFmSettings({
+      lastFmUsername: null,
+      lastFmSessionKey: null,
+      enableLastFm: false,
+    });
+    broadcastSettingsChanged();
+    return { success: true };
+  });
+
+  ipcMain.handle("lastfm:updateNowPlaying", async (_, data) => {
+    const { artist, track, album, albumArtist, duration, trackNumber } = data || {};
+    if (!artist || !track) return { success: false, error: "Missing artist or track" };
+    if (!(await getLastFmSettings()).enableLastFm) return { success: false, error: "Disabled" };
+
+    const params: Params = { artist, track };
+    if (album) params.album = album;
+    if (albumArtist) params.albumArtist = albumArtist;
+    if (duration) params.duration = String(duration);
+    if (trackNumber) params.trackNumber = String(trackNumber);
+
+    const res = await call("track.updateNowPlaying", params, { session: true, write: true });
+    if (!res.ok) log("updateNowPlaying failed", res.error, "warn");
+    return toResponse(res, () => ({}));
+  });
+
+  // Scrobbles are queued first, then flushed, so nothing is lost offline.
+  ipcMain.handle("lastfm:scrobbleTrack", async (_, data) => {
+    const { artist, track, album, albumArtist, duration, trackNumber, timestamp } = data || {};
+    if (!artist || !track) return { success: false, error: "Missing artist or track" };
+    if (!(await getLastFmSettings()).enableLastFm) return { success: false, error: "Disabled" };
+
+    const queue = readQueue();
+    queue.push({
+      artist,
+      track,
+      album: album || undefined,
+      albumArtist: albumArtist || undefined,
+      duration: duration ? String(duration) : undefined,
+      trackNumber: trackNumber ? String(trackNumber) : undefined,
+      timestamp: String(timestamp || Math.floor(Date.now() / 1000)),
+    });
+    writeQueue(queue);
+
+    await flushQueue();
+    const pending = readQueue().length;
+    return { success: true, queued: pending > 0, pending };
+  });
+
+  ipcMain.handle("lastfm:getUserInfo", async () => {
+    const { username } = await getLastFmCredentials();
+    if (!username) return { success: false, error: "Not connected" };
+    const res = await call<{ user: any }>("user.getInfo", { user: username });
+    return toResponse(res, (d) => ({ user: d.user }));
+  });
+
+  ipcMain.handle("lastfm:getTrackInfo", async (_, artist: string, track: string) => {
+    if (!artist || !track) return { success: false, error: "Artist and track are required" };
+    const { username } = await getLastFmCredentials();
+    const params: Params = { artist, track, autocorrect: "1" };
+    if (username) params.username = username;
+    const res = await call<{ track: any }>("track.getInfo", params);
+    return toResponse(res, (d) => ({ track: d.track }));
+  });
+
+  ipcMain.handle("lastfm:getArtistInfo", async (_, artist: string) => {
+    if (!artist) return { success: false, error: "Artist name is required" };
+    const res = await call<{ artist: any }>("artist.getInfo", { artist, autocorrect: "1" });
+    return toResponse(res, (d) => ({ artist: d.artist }));
+  });
+
+  ipcMain.handle("lastfm:getArtistTopTracks", async (_, artist: string) => {
+    if (!artist) return { success: false, error: "Artist name is required" };
+    const res = await call<{ toptracks: any }>("artist.getTopTracks", {
+      artist,
+      limit: "10",
+      autocorrect: "1",
+    });
+    return toResponse(res, (d) => ({ toptracks: d.toptracks }));
+  });
+
+  ipcMain.handle("lastfm:getSimilarArtists", async (_, artist: string) => {
+    if (!artist) return { success: false, error: "Artist name is required" };
+    const res = await call<{ similarartists: any }>("artist.getSimilar", {
+      artist,
+      limit: "6",
+      autocorrect: "1",
+    });
+    return toResponse(res, (d) => ({ similarartists: d.similarartists }));
+  });
+
+  ipcMain.handle("lastfm:loveTrack", async (_, data) => {
+    const { artist, track, love } = data || {};
+    if (!artist || !track) return { success: false, error: "Missing artist or track" };
+    const res = await call(love ? "track.love" : "track.unlove", { artist, track }, {
+      session: true,
+      write: true,
+    });
+    return toResponse(res, () => ({}));
+  });
+
+  // Retry anything left over from a previous offline session.
+  setTimeout(() => {
+    getLastFmCredentials().then((c) => {
+      if (c.sessionKey && readQueue().length) flushQueue();
+    });
+  }, 10_000);
 };
