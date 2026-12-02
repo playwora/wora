@@ -33,6 +33,11 @@ const COVER_NAME_PRIORITY = [/^cover$/i, /^folder$/i, /^front$/i, /^album(art)?/
 
 const DISC_FOLDER = /^(cd|disc|disk)\s*\d+/i;
 
+// Folders inside the library that are never scanned (matched by name,
+// case-insensitively, at any depth). Download staging folders hold
+// incomplete or unsorted files that shouldn't show up as library tracks.
+const IGNORED_FOLDERS = new Set(["soulseek downloads"]);
+
 const PARSE_CONCURRENCY = 4;
 
 type AlbumRow = typeof albums.$inferSelect;
@@ -104,7 +109,7 @@ async function walkLibrary(root: string) {
       }
 
       if (isDir) {
-        subdirs.push(full);
+        if (!IGNORED_FOLDERS.has(entry.name.toLowerCase())) subdirs.push(full);
         continue;
       }
       if (!isFile) continue;
