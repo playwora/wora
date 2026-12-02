@@ -349,6 +349,15 @@ app.on("window-all-closed", () => {
     return { action: "deny" };
   });
 
+  // The window is transparent, so a page that fails to load leaves nothing
+  // visible but the traffic lights. Fall back to Home instead.
+  mainWindow.webContents.on("did-fail-load", (_e, code, description, url, isMainFrame) => {
+    if (!isMainFrame || code === -3 /* ERR_ABORTED: superseded navigation */) return;
+    logger.error(`Failed to load ${url}: ${description} (${code}); returning to home`);
+    const home = isProd ? "app://./home" : `http://localhost:${process.argv[2]}/home`;
+    if (!url.startsWith(home)) mainWindow?.loadURL(home);
+  });
+
   const page = settings?.musicFolder ? "home" : "setup";
   if (isProd) {
     await mainWindow.loadURL(`app://./${page}`);

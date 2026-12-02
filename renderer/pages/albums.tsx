@@ -640,7 +640,7 @@ export default function Albums() {
                   {filteredAlbums.map((album) => (
                     <Link
                       key={album.id}
-                      href={`/album/${album.id}`}
+                      href={`/albums/${album.id}`}
                       className="group flex cursor-pointer items-center gap-4 rounded-lg p-3 transition hover:bg-gray-100 dark:hover:bg-gray-800"
                     >
                       <div className="relative h-12 w-12 flex-shrink-0 overflow-hidden rounded-lg bg-gradient-to-br from-gray-100 to-gray-200 dark:from-gray-800 dark:to-gray-900">
