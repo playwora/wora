@@ -91,7 +91,8 @@ A bit simpler process would be to download the latest build through [here](https
 The **Import** page moves finished downloads into your library as `Artist/Album (Year)/NN - Title.ext`. It looks for a `Soulseek Downloads` folder inside your music folder, or another folder you choose. That folder is never scanned into the library itself.
 
 - Artist, album, year and track numbers come from the file tags. When tags are missing they're guessed from folder and file names and flagged for you to check. Soulseek's `complete/<username>/` folders are never mistaken for artist names.
-- Existing artist and album folders are reused even if the capitalisation differs, so `Protest the Hero` files go into an existing `Protest The Hero` folder.
+- Existing artist and album folders are reused even if the name is written differently. `Protest the Hero` files go into an existing `Protest The Hero` folder, `Bon Iver` into `Iver, Bon`, and `The Buried` into `Buried, The`.
+- Tracks added to an album that's already in your library are named like the files already there, e.g. `01. Title` or `Artist - Album - 01 Title`. A track the album already has is left in the downloads folder instead of being added twice.
 - Albums with missing track numbers (often still downloading) and guessed names aren't selected by default. Files in `downloading/` are skipped.
 - The same album downloaded in pieces is merged into one, whether the pieces came from different users, from different folders, or as a loose single-track download. That covers the old Soulseek client's `complete/<user>/` folders and Nicotine+'s layout.
 - If a track was downloaded more than once, the best copy is kept, ranked lossless first, then bit depth, sample rate and bitrate. You can pick a different copy. The others, plus download folders left with only `.log`/`.cue`/cover files, are moved to the Trash.

@@ -60,6 +60,7 @@ type TargetPreview = {
   albumDir: string;
   artistExists: boolean;
   albumExists: boolean;
+  namingExample: string | null;
   files: { source: string; target: string; exists: boolean }[];
   conflicts: number;
 };
@@ -468,6 +469,14 @@ export default function ImportPage() {
                       {!missingInfo && r.target.albumExists && (
                         <span className="shrink-0 rounded-md bg-black/5 px-1.5 py-0.5 dark:bg-white/10">adds to existing album</span>
                       )}
+                      {!missingInfo && r.target.namingExample && (
+                        <span
+                          className="truncate rounded-md bg-black/5 px-1.5 py-0.5 dark:bg-white/10"
+                          title="New files are named like the files already in this album"
+                        >
+                          named like “{r.target.namingExample}”
+                        </span>
+                      )}
                     </div>
 
                     {(r.warnings.length > 0 || r.target.conflicts > 0) && (
@@ -480,7 +489,7 @@ export default function ImportPage() {
                         {r.target.conflicts > 0 && (
                           <li className="flex items-start gap-1.5">
                             <IconAlertTriangle size={13} className="mt-px shrink-0" />
-                            {r.target.conflicts} file(s) already exist in the library and will be left in the downloads folder.
+                            {r.target.conflicts} track(s) are already in this album in your library and will be left in the downloads folder.
                           </li>
                         )}
                       </ul>

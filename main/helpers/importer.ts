@@ -96,6 +96,8 @@ export type TargetPreview = {
   albumDir: string;
   artistExists: boolean;
   albumExists: boolean;
+  /** Set when new files copy an existing album folder's naming, e.g. "01. Title". */
+  namingExample: string | null;
   files: { source: string; target: string; exists: boolean }[];
   conflicts: number;
 };
@@ -175,11 +177,94 @@ export const sanitizeSegment = (s: string) => {
 
 const pad = (n: number, width: number) => String(n).padStart(width, "0");
 
-export const trackFileName = (t: ImportTrack, multiDisc: boolean, trackWidth: number) => {
+/**
+ * How the files in an existing album folder are named, e.g.
+ *   "01 - Title"            prefix "",  sep " - ", width 2
+ *   "01. Title"             prefix "",  sep ". ",  width 2
+ *   "Artist - Album - 01 Title"  prefix "Artist - Album - ", sep " "
+ */
+export type NamingStyle = {
+  prefix: string;
+  sep: string;
+  width: number;
+  /** Track numbers already present in the folder. */
+  existingTracks: number[];
+};
+
+const NUMBER_TOKEN = /(?<!\d)(\d{1,3})(?!\d)/g;
+const SEP_AFTER_NUMBER = /^(\s*[-._)]\s*|\s+)/;
+
+export const detectNamingStyle = (stems: string[]): NamingStyle | null => {
+  if (!stems.length) return null;
+
+  // Every number in each name, with the text before it.
+  const tokens = stems.map((stem) =>
+    [...stem.matchAll(NUMBER_TOKEN)].map((m) => ({
+      prefix: stem.slice(0, m.index),
+      digits: m[1],
+      rest: stem.slice(m.index! + m[1].length),
+    })),
+  );
+
+  // The track number is the token whose preceding text is the same in every
+  // file while its value changes from file to file ("Level 3 - 01 - ..."
+  // has a constant "3" and a changing "01").
+  const counts = tokens.map((t) => t.length);
+  if (Math.min(...counts) === 0) return null;
+  let chosen: number | null = null;
+  for (let k = 0; k < Math.min(...counts); k++) {
+    const prefixes = new Set(tokens.map((t) => t[k].prefix));
+    const values = new Set(tokens.map((t) => +t[k].digits));
+    if (prefixes.size === 1 && (values.size > 1 || stems.length === 1)) {
+      chosen = k;
+      if (values.size > 1) break;
+    }
+  }
+  if (chosen == null) return null;
+
+  const first = tokens[0][chosen];
+  const seps = tokens.map((t) => t[chosen!].rest.match(SEP_AFTER_NUMBER)?.[1]);
+  if (seps.some((x) => x == null)) return null;
+  const sepCounts = new Map<string, number>();
+  seps.forEach((x) => sepCounts.set(x!, (sepCounts.get(x!) || 0) + 1));
+  const sep = [...sepCounts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+
+  // A single file only counts if its number looks like a track number.
+  if (stems.length === 1 && !/^0\d/.test(first.digits) && first.prefix !== "") return null;
+
+  return {
+    prefix: first.prefix,
+    sep,
+    width: Math.max(...tokens.map((t) => t[chosen!].digits.length)),
+    existingTracks: tokens.map((t) => +t[chosen!].digits),
+  };
+};
+
+export const trackFileName = (
+  t: ImportTrack,
+  multiDisc: boolean,
+  trackWidth: number,
+  style?: NamingStyle | null,
+) => {
   const title = sanitizeSegment(t.title);
   if (t.track == null) return `${title}${t.ext}`;
+  if (style && !multiDisc) {
+    return `${style.prefix}${pad(t.track, Math.max(style.width, trackWidth))}${style.sep}${title}${t.ext}`;
+  }
   const num = multiDisc ? `${t.disc ?? 1}-${pad(t.track, trackWidth)}` : pad(t.track, trackWidth);
   return `${num} - ${title}${t.ext}`;
+};
+
+/** Naming style of the audio files already in `albumPath`, if consistent. */
+const folderNamingStyle = async (albumPath: string) => {
+  try {
+    const stems = (await fs.promises.readdir(albumPath))
+      .filter((n) => !n.startsWith(".") && AUDIO_EXTENSIONS.has(path.extname(n).toLowerCase()))
+      .map((n) => path.parse(n).name);
+    return detectNamingStyle(stems);
+  } catch {
+    return null;
+  }
 };
 
 /* ------------------------------------------------------------------------ */
@@ -776,9 +861,14 @@ export const previewTarget = async (
   const multiDisc = new Set(a.tracks.map((t) => t.disc ?? 1)).size > 1;
   const width = Math.max(2, String(Math.max(0, ...a.tracks.map((t) => t.track ?? 0))).length);
 
+  // Adding to an album that's already in the library: name the new files
+  // the way the files already there are named.
+  const style = existingAlbum && !multiDisc ? await folderNamingStyle(albumPath) : null;
+  const existingTracks = new Set(style?.existingTracks ?? []);
+
   const used = new Set<string>();
   const files = a.tracks.map((t) => {
-    let name = trackFileName(t, multiDisc, width);
+    let name = trackFileName(t, multiDisc, width, style);
     // Avoid two tracks in this import mapping to the same file name.
     if (used.has(name.toLowerCase())) {
       const { name: stem, ext } = path.parse(name);
@@ -788,7 +878,10 @@ export const previewTarget = async (
     }
     used.add(name.toLowerCase());
     const target = path.join(albumPath, name);
-    return { source: t.source, target, exists: fs.existsSync(target) };
+    // Also counts as present if the album already has this track number
+    // under a different title spelling.
+    const exists = fs.existsSync(target) || (t.track != null && existingTracks.has(t.track));
+    return { source: t.source, target, exists };
   });
 
   return {
@@ -796,6 +889,7 @@ export const previewTarget = async (
     albumDir,
     artistExists: !!existingArtist,
     albumExists: !!existingAlbum,
+    namingExample: style ? `${style.prefix}${pad(1, style.width)}${style.sep}Title` : null,
     files,
     conflicts: files.filter((f) => f.exists).length,
   };
@@ -981,8 +1075,8 @@ export const applyImport = async (
         skipped.push({ source: f.source, reason: "Source file not found" });
         continue;
       }
-      if (fs.existsSync(f.target)) {
-        skipped.push({ source: f.source, reason: `Already exists: ${path.relative(musicFolder, f.target)}` });
+      if (f.exists || fs.existsSync(f.target)) {
+        skipped.push({ source: f.source, reason: `Already in the album: ${path.relative(musicFolder, f.target)}` });
         continue;
       }
       try {
