@@ -457,10 +457,11 @@ export default function SettingsPage() {
 
           <div className="flex items-center justify-between gap-8">
             <div className="flex flex-col">
-              <p className="text-sm font-medium">Cover art</p>
+              <p className="text-sm font-medium">MusicBrainz lookups</p>
               <p className="opacity-50">
-                When an album has no cover in its folder or tags, look it up on MusicBrainz / Cover Art Archive and save it
-                as cover.jpg in the album folder. Sends only the artist and album name.
+                Fetch missing cover art (saved as cover.jpg in the album folder), and pick the official spelling when the
+                same artist is tagged differently, like &quot;HOLY FAWN&quot; and &quot;Holy Fawn&quot;. Sends only
+                artist and album names. When off, the spelling most of your tracks use wins.
               </p>
             </div>
             <div className="flex items-center gap-3">
@@ -470,7 +471,7 @@ export default function SettingsPage() {
                 className="w-fit text-xs text-nowrap"
                 onClick={findMissingArt}
                 disabled={!!artSearch}
-                title="Look up covers for albums in your library that have none"
+                title="Look up cover art for albums in your library that have none"
               >
                 {artSearch ? (
                   <>
@@ -478,7 +479,7 @@ export default function SettingsPage() {
                     {artSearch.total ? `${artSearch.done} / ${artSearch.total}` : "Checking…"}
                   </>
                 ) : (
-                  "Find missing"
+                  "Find missing covers"
                 )}
               </Button>
             </div>

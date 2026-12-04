@@ -4,6 +4,7 @@ import crypto from "crypto";
 import { app } from "electron";
 import { parseFile, selectCover, type IAudioMetadata } from "music-metadata";
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { sameArtist } from "../names";
 import { db } from "./connectDB";
 import { albums, playlistSongs, songs } from "./schema";
 
@@ -279,6 +280,12 @@ class AlbumResolver {
     if (explicitArtist) {
       const key = `a:${lname}|${explicitArtist.toLowerCase()}`;
       album = this.cache.get(key) || (await this.findBy(name, "artist", explicitArtist));
+      if (!album) {
+        // The album's artist may have been renamed to a canonical spelling
+        // ("Iver, Bon" -> "Bon Iver"); the folder still identifies it.
+        const inFolder = await this.findBy(name, "folder", folder);
+        if (inFolder?.artist && sameArtist(inFolder.artist, explicitArtist)) album = inFolder;
+      }
       if (album) this.remember(album, key);
     } else {
       // No ALBUMARTIST tag: tracks of one album usually share a folder, even
@@ -288,7 +295,8 @@ class AlbumResolver {
 
       if (
         album &&
-        album.artist?.toLowerCase() !== trackArtist.toLowerCase() &&
+        album.artist &&
+        !sameArtist(album.artist, trackArtist) &&
         album.artist !== VARIOUS
       ) {
         await db.update(albums).set({ artist: VARIOUS }).where(eq(albums.id, album.id));
@@ -319,7 +327,8 @@ class AlbumResolver {
       const patch: Partial<AlbumRow> = {};
       if (year && (this.force ? album.year !== year : !album.year)) patch.year = year;
       if (artPath && (this.force ? album.cover !== artPath : !album.cover)) patch.cover = artPath;
-      if (!album.folder) patch.folder = folder;
+      // Also follow albums whose folder was moved or renamed.
+      if (album.folder !== folder && (!album.folder || !fs.existsSync(album.folder))) patch.folder = folder;
       if (Object.keys(patch).length) {
         await db.update(albums).set(patch).where(eq(albums.id, album.id));
         album = { ...album, ...patch };

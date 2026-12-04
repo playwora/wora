@@ -51,6 +51,7 @@ import { initDatabase } from "./helpers/db/createDB";
 import { scanLibrary, setIgnoredPaths, type ScanProgress } from "./helpers/db/scanner";
 import { initializeLastFmHandlers } from "./helpers/lastfm-service";
 import { initializeDiscordRpc, setDiscordEnabled } from "./helpers/discord-rpc";
+import { unifyArtistNames } from "./helpers/artist-names";
 import { fillMissingCovers, readArtworkSettings, writeArtworkSettings } from "./helpers/cover-art";
 import {
   applyImport,
@@ -152,6 +153,16 @@ const runScan = async (musicFolder: string, force = false) => {
   });
   invalidateCache();
   send("library-updated", result);
+  // Merge artists whose names are spelled differently in the tags. This may
+  // ask MusicBrainz, so it runs after the library is already usable.
+  unifyArtistNames((msg) => logger.info(msg))
+    .then((r) => {
+      if (r.merged.length) {
+        invalidateCache();
+        send("library-updated", result);
+      }
+    })
+    .catch((err) => logger.error("Merging artist names failed:", err));
   return result;
 };
 

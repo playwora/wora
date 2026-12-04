@@ -407,7 +407,9 @@ export const getAllArtists = async () => {
          )
          SELECT n.name AS name,
                 (SELECT COUNT(*) FROM albums a WHERE a.artist = n.name) AS albumCount,
-                (SELECT COUNT(*) FROM songs s WHERE s.artist = n.name) AS songCount,
+                (SELECT COUNT(*) FROM songs s
+                  WHERE s.artist = n.name
+                     OR s.albumId IN (SELECT a.id FROM albums a WHERE a.artist = n.name)) AS songCount,
                 COALESCE(
                   (SELECT MAX(a.cover) FROM albums a WHERE a.artist = n.name),
                   (SELECT MAX(a.cover) FROM songs s JOIN albums a ON a.id = s.albumId WHERE s.artist = n.name)

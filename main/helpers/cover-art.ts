@@ -86,8 +86,10 @@ const bareTitle = (album: string) =>
     .replace(/\s*[([][^)\]]*(deluxe|remaster|expanded|anniversary|edition|bonus)[^)\]]*[)\]]/gi, "")
     .trim();
 
+type ReleaseGroup = { id: string; artists: { id: string; name: string }[] };
+
 /** Release groups that plausibly are this album, best match first. */
-const findReleaseGroups = async (artist: string, album: string) => {
+export const findReleaseGroups = async (artist: string, album: string): Promise<ReleaseGroup[]> => {
   const wantAlbum = normalize(album);
   const wantArtist = normalize(artist);
   const titles = [...new Set([album, bareTitle(album)].filter(Boolean))];
@@ -109,7 +111,12 @@ const findReleaseGroups = async (artist: string, album: string) => {
           names.some((n: string) => n && (n === wantArtist || n.includes(wantArtist) || wantArtist.includes(n)));
         return albumOk && artistOk && (rg.score ?? 0) >= 80;
       })
-      .map((rg: any) => rg.id as string);
+      .map((rg: any) => ({
+        id: rg.id as string,
+        artists: (rg["artist-credit"] || [])
+          .filter((c: any) => c.artist?.id)
+          .map((c: any) => ({ id: c.artist.id as string, name: (c.artist.name || c.name) as string })),
+      }));
     if (ids.length) return ids;
   }
   return [];
@@ -121,7 +128,7 @@ export const fetchAlbumCover = async (
   album: string,
 ): Promise<{ data: Buffer; ext: string; releaseGroup: string } | null> => {
   if (!artist || !album || /^unknown (artist|album)$/i.test(artist) || /^unknown album$/i.test(album)) return null;
-  for (const id of await findReleaseGroups(artist, album)) {
+  for (const { id } of await findReleaseGroups(artist, album)) {
     for (const size of ["1200", ""]) {
       const url = `https://coverartarchive.org/release-group/${id}/front${size ? `-${size}` : ""}`;
       try {
