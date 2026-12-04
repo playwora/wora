@@ -27,6 +27,7 @@ import {
   getAllArtists,
   getAllSongs,
   getAlbumsByFolders,
+  getAlbumsWithoutCover,
   getArtistWithAlbums,
   getLastFmSettings,
   getLibraryStats,
@@ -50,8 +51,10 @@ import { initDatabase } from "./helpers/db/createDB";
 import { scanLibrary, setIgnoredPaths, type ScanProgress } from "./helpers/db/scanner";
 import { initializeLastFmHandlers } from "./helpers/lastfm-service";
 import { initializeDiscordRpc, setDiscordEnabled } from "./helpers/discord-rpc";
+import { fillMissingCovers, readArtworkSettings, writeArtworkSettings } from "./helpers/cover-art";
 import {
   applyImport,
+  isInside,
   findSourceRoot,
   importHistory,
   keptTracks,
@@ -637,7 +640,21 @@ ipcMain.handle("importer:apply", async (_, albums: ApplyAlbum[]) => {
   if (!musicFolder || !sourceRoot) throw new Error("No downloads folder found");
   const result = await applyImport(musicFolder, sourceRoot, albums || []);
   if (result.moved) {
-    runScan(musicFolder).catch((err) => logger.error("Rescan after import failed:", err));
+    (async () => {
+      // Albums that arrived without any art: look them up before rescanning,
+      // so the cover is there when the album first shows up.
+      if (readArtworkSettings().onlineLookup) {
+        const looked = await fillMissingCovers(
+          result.albums.map((a) => ({ ...a, folder: path.join(musicFolder, a.folder) })),
+        );
+        for (const r of looked) {
+          if (r.status === "saved") logger.info(`Downloaded cover art for ${r.artist} - ${r.album}`);
+          if (r.status === "not-found") logger.info(`No cover art found online for ${r.artist} - ${r.album}`);
+          if (r.status === "error") logger.warn(`Cover art lookup failed for ${r.artist} - ${r.album}: ${r.error}`);
+        }
+      }
+      await runScan(musicFolder);
+    })().catch((err) => logger.error("Rescan after import failed:", err));
   }
   logger.info(`Imported ${result.moved} files into ${result.albums.length} album folder(s)`);
   return result;
@@ -656,6 +673,47 @@ ipcMain.handle("importer:cleanLeftovers", async (_, folders: string[]) => {
   const { sourceRoot } = await importContext();
   if (!sourceRoot) return 0;
   return trashLeftovers(sourceRoot, Array.isArray(folders) ? folders : []);
+});
+
+/* Album art ------------------------------------------------------------- */
+
+ipcMain.handle("artwork:getSettings", () => readArtworkSettings());
+
+ipcMain.handle("artwork:setSettings", (_, next: { onlineLookup?: boolean }) => {
+  const s = { ...readArtworkSettings(), onlineLookup: next?.onlineLookup !== false };
+  writeArtworkSettings(s);
+  return s;
+});
+
+let coverSearch: Promise<unknown> | null = null;
+
+/** Look up art online for every album in the library that has none. */
+ipcMain.handle("artwork:findMissing", async () => {
+  if (coverSearch) return { busy: true };
+  const s = await getSettings();
+  const musicFolder = s?.musicFolder;
+  if (!musicFolder) return { busy: false, results: [] };
+  const run = (async () => {
+    // Pick up images already sitting in album folders first.
+    await runScan(musicFolder);
+    const missing = getAlbumsWithoutCover().filter((a) => a.folder && isInside(a.folder, musicFolder));
+    // One lookup per folder (multi-disc albums share theirs via the parent).
+    const albumFolder = (f: string) => (/^(cd|disc|disk)\s*\d+/i.test(path.basename(f)) ? path.dirname(f) : f);
+    const byFolder = new Map(
+      missing.map((a) => [albumFolder(a.folder!), { artist: a.artist, album: a.name, folder: albumFolder(a.folder!) }]),
+    );
+    const results = await fillMissingCovers([...byFolder.values()], (done, total) =>
+      send("artwork-progress", { done, total }),
+    );
+    if (results.some((r) => r.status === "saved")) await runScan(musicFolder);
+    return results;
+  })();
+  coverSearch = run;
+  try {
+    return { busy: false, results: await run };
+  } finally {
+    coverSearch = null;
+  }
 });
 
 ipcMain.handle("importer:chooseSource", async (_, reset?: boolean) => {

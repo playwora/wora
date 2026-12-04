@@ -2,6 +2,7 @@ import { app, ipcMain } from "electron";
 import fs from "fs";
 import path from "path";
 import { Client } from "@xhayper/discord-rpc";
+import { musicBrainzFetch } from "./cover-art";
 
 /*
  * Discord Rich Presence. Off entirely when disabled in Settings: no Discord
@@ -55,8 +56,6 @@ export const setDiscordEnabled = (value: boolean) => {
 
 const CACHE_FILE = path.join(app.getPath("userData"), "discord-cover-cache.json");
 let coverCache: Record<string, string | null> | null = null;
-let lastMbRequest = 0;
-let mbQueue: Promise<unknown> = Promise.resolve();
 
 const loadCache = () => {
   if (coverCache) return coverCache;
@@ -76,32 +75,26 @@ const saveCache = () => {
   }
 };
 
-const userAgent = () => `Wora/${app.getVersion()} ( https://github.com/playwora/wora )`;
-
 const lookupCover = async (artist: string, album: string): Promise<string | null> => {
   const cache = loadCache();
   const key = `${artist}\u0000${album}`.toLowerCase();
   if (key in cache) return cache[key];
 
-  // MusicBrainz allows ~1 request/second per client.
-  const run = mbQueue.then(async () => {
-    const wait = lastMbRequest + 1100 - Date.now();
-    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-    lastMbRequest = Date.now();
+  const terms = [
+    artist && artist !== "Various Artists" && artist !== "Unknown Artist"
+      ? `artist:"${artist.replace(/"/g, '\\"')}"`
+      : "",
+    album && album !== "Unknown Album" ? `release:"${album.replace(/"/g, '\\"')}"` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  if (!terms) return null;
 
-    const terms = [
-      artist && artist !== "Various Artists" && artist !== "Unknown Artist"
-        ? `artist:"${artist.replace(/"/g, '\\"')}"`
-        : "",
-      album && album !== "Unknown Album" ? `release:"${album.replace(/"/g, '\\"')}"` : "",
-    ]
-      .filter(Boolean)
-      .join(" ");
-    if (!terms) return null;
-
+  // Shares the MusicBrainz rate limit with the cover-art lookups.
+  const run = (async (): Promise<string | null | undefined> => {
     try {
       const url = `https://musicbrainz.org/ws/2/release?fmt=json&limit=3&query=${encodeURIComponent(terms)}`;
-      const res = await fetch(url, { headers: { "User-Agent": userAgent() } });
+      const res = await musicBrainzFetch(url);
       if (!res.ok) return undefined; // transient; don't cache
       const data: any = await res.json();
       for (const release of data.releases || []) {
@@ -113,8 +106,7 @@ const lookupCover = async (artist: string, album: string): Promise<string | null
     } catch {
       return undefined;
     }
-  });
-  mbQueue = run.catch(() => undefined);
+  })();
 
   const result = await run;
   if (result !== undefined) {

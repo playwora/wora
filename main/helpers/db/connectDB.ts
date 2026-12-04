@@ -1,4 +1,4 @@
-import { and, asc, eq, exists, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { BetterSQLite3Database, drizzle } from "drizzle-orm/better-sqlite3";
 import fs from "fs";
 import path from "path";
@@ -580,3 +580,11 @@ export const getSongByPath = async (filePath: string) => {
     with: { album: true },
   });
 };
+
+/** Albums with no cover art that we know the folder of. */
+export const getAlbumsWithoutCover = () =>
+  db
+    .select({ id: albums.id, name: albums.name, artist: albums.artist, folder: albums.folder })
+    .from(albums)
+    .where(and(isNull(albums.cover), isNotNull(albums.folder)))
+    .all();

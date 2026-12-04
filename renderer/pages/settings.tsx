@@ -100,6 +100,8 @@ export default function SettingsPage() {
 
   const [replayGain, setReplayGain] = useState<ReplayGainMode>("off");
   const [eq, setEq] = useEqSettings();
+  const [artLookup, setArtLookup] = useState(true);
+  const [artSearch, setArtSearch] = useState<{ done: number; total: number } | null>(null);
 
   const [lastFm, setLastFm] = useState<LastFmSettings | null>(null);
   const [lastFmUser, setLastFmUser] = useState<any>(null);
@@ -144,7 +146,10 @@ export default function SettingsPage() {
     const offProgress = window.ipc.on("library-scan-progress", (p: ScanProgress) => setScan(p));
     const offUpdated = window.ipc.on("library-updated", () => loadStats());
     const offLastFm = window.ipc.on("lastFmSettingsChanged", loadLastFm);
+    window.ipc.invoke("artwork:getSettings").then((a) => setArtLookup(a?.onlineLookup !== false));
+    const offArt = window.ipc.on("artwork-progress", (p: { done: number; total: number }) => setArtSearch(p));
     return () => {
+      offArt();
       offProgress();
       offUpdated();
       offLastFm();
@@ -202,6 +207,39 @@ export default function SettingsPage() {
       setScan(null);
     }
     loadStats();
+  };
+
+  const toggleArtLookup = async (onlineLookup: boolean) => {
+    setArtLookup(onlineLookup);
+    await window.ipc.invoke("artwork:setSettings", { onlineLookup });
+  };
+
+  const findMissingArt = async () => {
+    setArtSearch({ done: 0, total: 0 });
+    try {
+      const res = await window.ipc.invoke("artwork:findMissing");
+      if (res?.busy) return;
+      const results: { status: string; artist: string; album: string }[] = res?.results || [];
+      const saved = results.filter((r) => r.status === "saved");
+      const notFound = results.filter((r) => r.status === "not-found" || r.status === "error");
+      if (!results.length) notify(true, "Every album already has cover art.");
+      else
+        notify(
+          true,
+          `Found ${saved.length} cover${saved.length === 1 ? "" : "s"}.` +
+            (notFound.length
+              ? ` Nothing found for ${notFound
+                  .slice(0, 3)
+                  .map((r) => `${r.artist} - ${r.album}`)
+                  .join(", ")}${notFound.length > 3 ? ` and ${notFound.length - 3} more` : ""}.`
+              : ""),
+        );
+    } catch {
+      notify(false, "Cover art lookup failed.");
+    } finally {
+      setArtSearch(null);
+      loadStats();
+    }
   };
 
   const changeFolder = async () => {
@@ -414,6 +452,35 @@ export default function SettingsPage() {
                   <SelectItem value="album">Album</SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-8">
+            <div className="flex flex-col">
+              <p className="text-sm font-medium">Cover art</p>
+              <p className="opacity-50">
+                When an album has no cover in its folder or tags, look it up on MusicBrainz / Cover Art Archive and save it
+                as cover.jpg in the album folder. Sends only the artist and album name.
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <Switch checked={artLookup} onCheckedChange={toggleArtLookup} />
+              <Button
+                variant="outline"
+                className="w-fit text-xs text-nowrap"
+                onClick={findMissingArt}
+                disabled={!!artSearch}
+                title="Look up covers for albums in your library that have none"
+              >
+                {artSearch ? (
+                  <>
+                    <Spinner className="h-3.5 w-3.5" />
+                    {artSearch.total ? `${artSearch.done} / ${artSearch.total}` : "Checking…"}
+                  </>
+                ) : (
+                  "Find missing"
+                )}
+              </Button>
             </div>
           </div>
 

@@ -81,6 +81,8 @@ export type ImportAlbum = {
   duplicates: DuplicateGroup[];
   images: string[];
   cover: string | null; // URL for preview (wora:// path or data URL)
+  /** Where the cover will come from, for the preview. */
+  coverSource: "folder" | "loose" | "embedded" | "online" | null;
 };
 
 /** Tracks that will actually be imported, given each duplicate group's pick. */
@@ -478,6 +480,8 @@ type Parsed = RawFile & {
     duration: number | null;
   };
   picture?: { data: Uint8Array; format: string };
+  /** Has embedded art, even if it was too big to keep for the preview. */
+  hasPicture?: boolean;
 };
 
 const finite = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? n : null);
@@ -647,13 +651,16 @@ const buildAlbum = (
   const images = dirs.flatMap((d) => (d === sourceRoot ? [] : imagesByDir.get(d) || []));
   const coverImage = pickCoverImage(images);
   let cover: string | null = null;
+  let coverSource: ImportAlbum["coverSource"] = null;
   if (coverImage) {
     cover = `wora://${encodeURIComponent(coverImage)}`;
+    coverSource = "folder";
   } else {
     const withPic = list.find((p) => p.picture);
     if (withPic?.picture) {
       cover = `data:${withPic.picture.format || "image/jpeg"};base64,${Buffer.from(withPic.picture.data).toString("base64")}`;
     }
+    if (list.some((p) => p.hasPicture)) coverSource = "embedded";
   }
 
   return {
@@ -674,7 +681,42 @@ const buildAlbum = (
     duplicates,
     images,
     cover,
+    coverSource,
   };
+};
+
+/**
+ * Nicotine+ saves single-folder downloads' files loose at the top of the
+ * downloads folder, cover.jpg included. With several loose albums there the
+ * image can't simply be assumed to belong to any of them, so give it to an
+ * album only when that's unambiguous:
+ *   - its file name contains the album's name (e.g. "Sunbather.jpg"), or
+ *   - it's named like a cover (cover/folder/front) and exactly one loose
+ *     album has no art of its own.
+ */
+const assignLooseImages = (albums: ImportAlbum[], sourceRoot: string, looseImages: string[]) => {
+  const loose = albums.filter((a) => a.sourceFolders.includes(sourceRoot));
+  if (!loose.length || !looseImages.length) return;
+  const claimed = new Set<string>();
+
+  const give = (a: ImportAlbum, img: string) => {
+    claimed.add(img);
+    a.images = [...a.images, img];
+    if (a.coverSource !== "folder") {
+      a.cover = `wora://${encodeURIComponent(img)}`;
+      a.coverSource = "loose";
+    }
+  };
+
+  for (const img of looseImages) {
+    const name = normalizeName(path.parse(img).name);
+    const hits = loose.filter((a) => a.album && name.includes(normalizeName(a.album)));
+    if (hits.length === 1) give(hits[0], img);
+  }
+
+  const coverNamed = looseImages.filter((img) => !claimed.has(img) && COVER_NAMES.some((re) => re.test(path.parse(img).name)));
+  const needArt = loose.filter((a) => !a.coverSource);
+  if (coverNamed.length === 1 && needArt.length === 1) give(needArt[0], coverNamed[0]);
 };
 
 /** Top-most folders under the downloads root that hold only leftovers. */
@@ -753,6 +795,7 @@ export const scanDownloads = async (sourceRoot: string | null): Promise<ScanResu
           duration: finite(format.duration),
         },
         picture: pic && pic.data.length <= PREVIEW_MAX_BYTES ? { data: pic.data, format: pic.format } : undefined,
+        hasPicture: !!pic,
       });
     } catch {
       parsed.push({
@@ -808,6 +851,8 @@ export const scanDownloads = async (sourceRoot: string | null): Promise<ScanResu
   }
 
   const albums = clusters.map((c) => c.album);
+  assignLooseImages(albums, sourceRoot, imagesByDir.get(sourceRoot) || []);
+  for (const a of albums) if (!a.coverSource) a.coverSource = "online";
   albums.sort((a, b) => a.artist.localeCompare(b.artist) || a.album.localeCompare(b.album));
   return { sourceRoot, albums, skipped, leftovers: await findLeftoverFolders(sourceRoot, skipped) };
 };
@@ -940,7 +985,7 @@ const writeHistory = (h: HistoryEntry[]) => {
   fs.writeFileSync(HISTORY_FILE(), JSON.stringify(h.slice(-HISTORY_LIMIT), null, 1));
 };
 
-const isInside = (child: string, parent: string) => {
+export const isInside = (child: string, parent: string) => {
   const rel = path.relative(parent, child);
   return !!rel && !rel.startsWith("..") && !path.isAbsolute(rel);
 };

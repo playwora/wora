@@ -3,7 +3,7 @@ import path from "path";
 import crypto from "crypto";
 import { app } from "electron";
 import { parseFile, selectCover, type IAudioMetadata } from "music-metadata";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "./connectDB";
 import { albums, playlistSongs, songs } from "./schema";
 
@@ -439,6 +439,23 @@ export function isScanning() {
   return currentScan !== null;
 }
 
+async function fillCoversFromFolders(imagesByDir: Map<string, string[]>) {
+  const missing = await db
+    .select({ id: albums.id, folder: albums.folder })
+    .from(albums)
+    .where(and(isNull(albums.cover), isNotNull(albums.folder)));
+  for (const a of missing) {
+    const img = pickFolderImage(a.folder!, imagesByDir);
+    if (!img) continue;
+    try {
+      const cover = await saveFolderArt(img);
+      await db.update(albums).set({ cover }).where(eq(albums.id, a.id));
+    } catch (err) {
+      console.error(`Error saving folder art ${img}:`, err);
+    }
+  }
+}
+
 /**
  * Scan `musicFolder` and bring the database in sync with it. Only one scan
  * runs at a time; concurrent callers share the in-flight scan.
@@ -515,6 +532,11 @@ async function doScan(musicFolder: string, { force = false, onProgress }: ScanOp
       emit();
     }
   });
+
+  // Albums still without a cover: pick up images added to their folder since
+  // the tracks were read (a dropped-in cover.jpg doesn't change the audio
+  // files, so the incremental scan above wouldn't notice it).
+  await fillCoversFromFolders(imagesByDir);
 
   progress.phase = "cleaning";
   emit();

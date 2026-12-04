@@ -78,6 +78,7 @@ type ImportAlbum = {
   tracks: ImportTrack[];
   duplicates: DuplicateGroup[];
   images: string[];
+  coverSource: "folder" | "loose" | "embedded" | "online" | null;
   cover: string | null;
   target: TargetPreview;
 };
@@ -468,6 +469,22 @@ export default function ImportPage() {
                       )}
                       {!missingInfo && r.target.albumExists && (
                         <span className="shrink-0 rounded-md bg-black/5 px-1.5 py-0.5 dark:bg-white/10">adds to existing album</span>
+                      )}
+                      {r.coverSource === "loose" && (
+                        <span
+                          className="shrink-0 rounded-md bg-black/5 px-1.5 py-0.5 dark:bg-white/10"
+                          title="This image was loose at the top of the downloads folder. It will be moved into the album folder."
+                        >
+                          cover from downloads folder
+                        </span>
+                      )}
+                      {r.coverSource === "online" && (
+                        <span
+                          className="shrink-0 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-amber-700 dark:text-amber-300"
+                          title="No cover image or embedded art. If online lookup is on (Settings), Wora fetches it from Cover Art Archive after importing."
+                        >
+                          no cover: will look online
+                        </span>
                       )}
                       {!missingInfo && r.target.namingExample && (
                         <span

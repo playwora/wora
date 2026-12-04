@@ -105,6 +105,7 @@ The **Import** page moves finished downloads into your library as `Artist/Album 
 - Albums with missing track numbers (often still downloading) and guessed names aren't selected by default. Files in `downloading/` are skipped.
 - The same album downloaded in pieces is merged into one, whether the pieces came from different users, from different folders, or as a loose single-track download. That covers the old Soulseek client's `complete/<user>/` folders and Nicotine+'s layout.
 - If a track was downloaded more than once, the best copy is kept, ranked lossless first, then bit depth, sample rate and bitrate. You can pick a different copy. The others, plus download folders left with only `.log`/`.cue`/cover files, are moved to the Trash.
+- Cover images move into the album folder as `cover.jpg`. That includes a cover saved loose at the top of the downloads folder, which Nicotine+ does for single-folder downloads, when it's clear which album it belongs to. Albums with no image and no embedded art get their cover from [Cover Art Archive](https://coverartarchive.org) after importing. You can turn that off under **Settings → Playback → Cover art**, where **Find missing** also fills in albums already in your library.
 - Nothing is overwritten. Emptied download folders are cleaned up, and the **Undo** button moves the most recent import back. The page also lists your last 10 imported albums, showing where each one came from and where it went.
 
 ### 🎧 Last.fm
