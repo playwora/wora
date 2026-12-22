@@ -10,73 +10,6 @@
   --font-mono: var(--font-jet-brains-mono);
 
   --ease-apple: cubic-bezier(0.25, 1, 0.5, 1);
-  --animate-gradient-shift: gradient-shift 20s ease-in-out infinite alternate;
-  --animate-gradient-shift-reverse: gradient-shift-reverse 25s ease-in-out
-    infinite alternate-reverse;
-  --animate-blob: blob 20s infinite;
-  --animate-blob-reverse: blob-reverse 25s infinite;
-
-  @keyframes gradient-shift {
-    0% {
-      transform: translate(-5%, -5%) scale(1);
-    }
-    50% {
-      transform: translate(5%, 5%) scale(1.1);
-    }
-    100% {
-      transform: translate(-2%, 2%) scale(1.05);
-    }
-  }
-
-  @keyframes gradient-shift-reverse {
-    0% {
-      transform: translate(5%, 5%) scale(1);
-    }
-    50% {
-      transform: translate(-5%, -5%) scale(1.1);
-    }
-    100% {
-      transform: translate(2%, -2%) scale(1.05);
-    }
-  }
-
-  @keyframes blob {
-    0% {
-      transform: translate(0px, 0px) scale(1);
-    }
-    33% {
-      transform: translate(30px, -50px) scale(1.1);
-    }
-    66% {
-      transform: translate(-20px, 20px) scale(0.9);
-    }
-    100% {
-      transform: translate(0px, 0px) scale(1);
-    }
-  }
-
-  @keyframes blob-reverse {
-    0% {
-      transform: translate(0px, 0px) scale(1);
-    }
-    33% {
-      transform: translate(-30px, 50px) scale(1.1);
-    }
-    66% {
-      transform: translate(20px, -20px) scale(0.9);
-    }
-    100% {
-      transform: translate(0px, 0px) scale(1);
-    }
-  }
-}
-
-@media (prefers-color-scheme: dark) {
-  .dark {
-    --radius: 0.75rem;
-    --background: #000000;
-    --foreground: #ffffff;
-  }
 }
 
 /* @hiaaryan: Colours live in the base layer below, or no utility could ever override them. */
@@ -91,7 +24,6 @@ body {
 }
 
 .dark {
-  --radius: 0.75rem;
   --background: oklch(0 0 0);
   --foreground: oklch(1 0 0);
 }
@@ -107,15 +39,114 @@ body {
   }
 }
 
-.lyric-line {
-  transform-origin: left center;
-  transition:
-    transform 0.8s var(--ease-apple),
-    opacity 0.8s var(--ease-apple),
-    filter 0.8s var(--ease-apple);
-  will-change: transform, opacity, filter;
+/* @hiaaryan: Word-synced lyrics. How dim an unsung word is, as a share of the line's own
+   colour. Registered so it can transition: an inactive line holds 1 (the mask does nothing),
+   an active one eases to 0.4 alongside its opacity, and nothing cuts in. */
+@property --lyric-rest {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
 }
 
+.lyric-text {
+  --lyric-rest: 1;
+}
+
+.lyric-text.active {
+  --lyric-rest: 0.4;
+}
+
+/* @hiaaryan: Syllables of one word. Atomic inlines may break between each other, so the
+   word, not the syllable, is what refuses to wrap. */
+.lyric-word {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+/* @hiaaryan: The drift. `--t` is the word's progress, 0 to 1, written per frame by `Words`.
+   The lit edge travels from one feather-width before the word to its far side, so 0 is fully
+   unsung and 1 fully sung with no special cases. The padding, cancelled by the margin, gives
+   the mask room: a mask clips to the box, and glyphs overhang theirs. `--sweep` is the way
+   the edge travels: with the text, so right to left in a line that reads that way. */
+.lyric-ink {
+  --sweep: 90deg;
+  --edge: 0.5em;
+  --lit: calc(var(--t, 0) * (100% + var(--edge)));
+
+  display: inline-block;
+  margin: -0.12em -0.14em;
+  padding: 0.12em 0.14em;
+  -webkit-mask-image: linear-gradient(
+    var(--sweep),
+    #000 calc(var(--lit) - var(--edge)),
+    rgb(0 0 0 / var(--lyric-rest)) var(--lit)
+  );
+  mask-image: linear-gradient(
+    var(--sweep),
+    #000 calc(var(--lit) - var(--edge)),
+    rgb(0 0 0 / var(--lyric-rest)) var(--lit)
+  );
+}
+
+/* @hiaaryan: Keyed on the line's own `dir` attribute. `:dir(rtl)` was tried first and the
+   sweep stayed left to right in the app. */
+[dir="rtl"] .lyric-ink {
+  --sweep: 270deg;
+}
+
+/* @hiaaryan: A held note. The glow is a blurred copy of the word behind it rather than a
+   shadow on it: a shadow would sit inside the mask above and be wiped along with the text.
+   `isolation` keeps the negative z-index behind this word only, not behind the card. */
+.lyric-held {
+  position: relative;
+  display: inline-block;
+  isolation: isolate;
+}
+
+.lyric-held::before {
+  content: attr(data-text);
+  content: attr(data-text) / "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  opacity: calc(var(--g, 0) * 0.85);
+  filter: blur(0.3em);
+  pointer-events: none;
+  transition: opacity 900ms cubic-bezier(0.33, 1, 0.68, 1);
+}
+
+.lyric-letter {
+  display: inline-block;
+  transform: translateY(calc(var(--l, 0) * -0.06em))
+    scale(calc(1 + var(--l, 0) * 0.08));
+  transform-origin: 50% 85%;
+  transition: transform 900ms cubic-bezier(0.33, 1, 0.68, 1);
+}
+
+/* @hiaaryan: While the line is active these are written every frame, and a transition on a
+   value that changes every frame only makes it lag. The transitions above are for the moment
+   the line stops being active mid-note — which is how every line-final held note ends — so
+   they use the same ease-out as the release `Words` computes.
+
+   `will-change` is what makes the motion smooth, not an optimisation. Text painted in place
+   snaps to whole device pixels, so a 1.5px lift moves in three visible steps; on its own layer
+   the compositor moves the finished pixels by any fraction. The glow is the same story: without
+   a layer, every frame of its fade re-runs the blur. Scoped to the active line so only the
+   letters that can move are promoted. */
+.lyric-text.active .lyric-held::before {
+  transition: none;
+  will-change: opacity;
+}
+
+.lyric-text.active .lyric-letter {
+  transition: none;
+  will-change: transform;
+}
+
+/* @hiaaryan: Named properties, not `all`. Everything this is on animates colour, opacity, a
+   transform or a width; watching the rest means a layout change anywhere — a height, a margin,
+   a percentage translate resolving against a new size — silently becomes a 500ms animation that
+   races whatever is actually driving it. */
 .wora-ts {
-  @apply transition-all duration-500 ease-[cubic-bezier(0.65,0,0.35,1)];
+  @apply transition-[background-color,border-color,box-shadow,color,filter,opacity,scale,transform,width] duration-500 ease-[cubic-bezier(0.65,0,0.35,1)];
 }

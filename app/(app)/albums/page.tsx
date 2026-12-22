@@ -9,7 +9,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { type Album, getAlbums } from "@/lib/db/queries";
 import { useLoad } from "@/lib/load";
-import { REVEAL, REVEAL_DURATION, REVEAL_EASE } from "@/lib/motion";
+import { REVEAL, revealTiming } from "@/lib/motion";
 import { useWindowedRange } from "@/lib/windowing";
 
 // @hiaaryan: Hoisted, so an unloaded grid is the same array every render.
@@ -36,22 +36,17 @@ const AlbumTile = memo(function AlbumTile({
     <button
       type="button"
       aria-label={album.name ?? "Unknown Album"}
-      className="border-none bg-transparent p-0"
       onClick={() => onOpen(album.id)}
     >
       {/* @hiaaryan: Reveals on scroll, staggered by column so a row arrives left to right. */}
       <motion.div
         className="flex w-56 cursor-pointer flex-col"
         {...REVEAL}
-        transition={{
-          duration: REVEAL_DURATION,
-          delay: (index % COLUMNS) * 0.09,
-          ease: REVEAL_EASE,
-        }}
+        transition={revealTiming((index % COLUMNS) * 0.09)}
       >
         {/* @hiaaryan: `shadow`, not `drop-shadow`: a filter here nests inside the reveal's blur
             and re-rasterises the whole cover every frame. Same geometry, no second surface. */}
-        <div className="relative aspect-square size-56 rounded-3xl shadow-[0_4px_3px_rgb(0_0_0/0.07),0_2px_2px_rgb(0_0_0/0.06)]">
+        <div className="relative size-56 rounded-3xl shadow-[0_4px_3px_rgb(0_0_0/0.07),0_2px_2px_rgb(0_0_0/0.06)]">
           <Image
             src={album.cover ? convertFileSrc(album.cover) : "/album.png"}
             alt={album.name ?? "Unknown Album"}
@@ -65,7 +60,7 @@ const AlbumTile = memo(function AlbumTile({
           />
         </div>
 
-        <div className="-mt-6 flex w-full flex-col items-start justify-start overflow-hidden rounded-b-3xl border border-b-2 border-foreground/5 bg-foreground/10 px-5 pt-8 pb-3 text-left shadow-xl shadow-background/30">
+        <div className="-mt-6 flex w-full flex-col overflow-hidden rounded-b-3xl border border-b-2 border-foreground/5 bg-foreground/10 px-5 pt-8 pb-3 text-left shadow-xl shadow-background/30">
           <div className="w-full mask-r-from-70%">
             <p className="text-xs text-nowrap">{album.name}</p>
           </div>

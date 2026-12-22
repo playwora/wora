@@ -1,15 +1,10 @@
 "use client";
 
-import { convertFileSrc } from "@tauri-apps/api/core";
 import { motion } from "motion/react";
-import Image from "next/image";
+import { memo } from "react";
 
-import {
-  REVEAL,
-  REVEAL_DURATION,
-  REVEAL_EASE,
-  REVEAL_ON_MOUNT,
-} from "@/lib/motion";
+import { Cover } from "@/components/ui/cover";
+import { REVEAL, REVEAL_ON_MOUNT, revealTiming } from "@/lib/motion";
 import { cn, convertTime } from "@/lib/utils";
 
 // @hiaaryan: Past this the stagger stops growing, or a long list crawls in.
@@ -18,8 +13,10 @@ const MAX_STAGGER = 12;
 // @hiaaryan: Pinned so a windowed list can turn a scroll offset into a row index and size its spacers.
 export const ROW_HEIGHT = 72;
 
-// @hiaaryan: A track row. Inside an album the track number leads; across albums pass a `cover` instead.
-export function TrackRow({
+// @hiaaryan: A track row. Inside an album the track number leads; across albums pass a `cover`
+// instead. Memoised because a windowed list re-renders on every scroll step, and only the rows
+// entering or leaving actually change — `onSelect` takes the index so callers can keep it stable.
+export const TrackRow = memo(function TrackRow({
   name,
   artist,
   duration,
@@ -32,8 +29,9 @@ export function TrackRow({
   name: string | null;
   artist: string | null;
   duration: number | null;
+  // @hiaaryan: Absolute, not the slice offset, so it survives the window moving.
   index: number;
-  onSelect: () => void;
+  onSelect: (index: number) => void;
   cover?: string | null;
   number?: number | null;
   // @hiaaryan: An album fits on screen and reveals on mount; a library reveals each row as it scrolls in.
@@ -45,31 +43,18 @@ export function TrackRow({
     <motion.button
       type="button"
       {...(onScroll ? REVEAL : REVEAL_ON_MOUNT)}
-      transition={{
-        duration: REVEAL_DURATION,
-        delay: onScroll ? 0 : Math.min(index, MAX_STAGGER) * 0.04,
-        ease: REVEAL_EASE,
-      }}
-      onClick={onSelect}
+      transition={revealTiming(
+        onScroll ? 0 : Math.min(index, MAX_STAGGER) * 0.04,
+      )}
+      onClick={() => onSelect(index)}
       className={cn(
-        "group flex w-full cursor-pointer items-center gap-4 rounded-2xl border-none bg-transparent p-4 text-left hover:bg-foreground/5",
+        "flex w-full cursor-pointer items-center gap-4 rounded-2xl p-4 text-left hover:bg-foreground/5",
         // @hiaaryan: `shrink-0` so a flex parent cannot squash it out of step with the spacers.
         onScroll && "h-18 shrink-0",
       )}
     >
       {withCover ? (
-        <div className="relative aspect-square size-10 shrink-0">
-          <Image
-            src={cover ? convertFileSrc(cover) : "/album.png"}
-            alt=""
-            fill
-            sizes="40px"
-            loading="lazy"
-            decoding="async"
-            className="rounded-lg object-cover"
-            unoptimized
-          />
-        </div>
+        <Cover src={cover} className="size-10 rounded-lg" />
       ) : (
         <p className="w-6 shrink-0 font-mono text-xs text-foreground/30">
           {number || index + 1}
@@ -86,4 +71,4 @@ export function TrackRow({
       </p>
     </motion.button>
   );
-}
+});

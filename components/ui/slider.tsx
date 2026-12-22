@@ -35,7 +35,7 @@ function Slider({
             "group-hover/slider:scale-y-125 group-active/slider:scale-y-150",
           )}
         >
-          <SliderBase.Indicator className="wora-ts absolute h-full w-auto rounded-full bg-foreground duration-150!" />
+          <SliderBase.Indicator className="wora-ts rounded-full bg-foreground duration-150!" />
         </SliderBase.Track>
         {/* @hiaaryan: Base UI routes pointer input through the thumb; without one the slider is dead. Shown on focus. */}
         <SliderBase.Thumb className="wora-ts size-3 rounded-full bg-foreground opacity-0 outline-none focus-visible:opacity-100" />

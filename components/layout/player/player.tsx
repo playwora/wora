@@ -4,7 +4,7 @@ import {
   Loading03Icon,
   WaveTriangleIcon,
 } from "@hugeicons-pro/core-bulk-rounded";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   commands,
@@ -12,6 +12,8 @@ import {
   type MusicTags,
   type TrackMetadata,
 } from "@/bindings";
+import { Notice } from "@/components/ui/notice";
+import { syncClock } from "@/lib/clock";
 import { useTauriEvent } from "@/lib/events";
 import { log } from "@/lib/logger";
 import { fetchLyrics, type Lyrics } from "@/lib/lyrics";
@@ -19,18 +21,22 @@ import { fetchLyrics, type Lyrics } from "@/lib/lyrics";
 import { View } from "../lyrics/lyrics";
 import { PlainView } from "../lyrics/plain";
 import { Queue } from "../queue";
-import { Panel, PanelNotice } from "./panel";
+import { Fullscreen } from "./fullscreen";
+import { Panel } from "./panel";
 import { type PanelKind, Toolbar } from "./toolbar";
 import { Transport } from "./transport";
 
+// @hiaaryan: Shown before anything has played, and for a file that carries no tags.
+const UNTAGGED: MusicTags = {
+  title: "--------",
+  artist: "----",
+  album: { name: "Unknown Album", artist: "Unknown Artist", year: 0 },
+  track: 0,
+  disc: 0,
+};
+
 function Player() {
-  const [music, setMusic] = useState<MusicTags>({
-    title: "--------",
-    artist: "----",
-    album: { name: "Unknown Album", artist: "Unknown Artist", year: 0 },
-    track: 0,
-    disc: 0,
-  });
+  const [music, setMusic] = useState(UNTAGGED);
   const [file, setFile] = useState<FileTags>();
   const [cover, setCover] = useState<TrackMetadata["cover"]>(null);
   const [position, setPosition] = useState(0);
@@ -39,6 +45,7 @@ function Player() {
   // @hiaaryan: `undefined` is "never looked up", `null` is "looked up, nothing there".
   const [lyrics, setLyrics] = useState<Lyrics | null>();
   const [panel, setPanel] = useState<PanelKind>(null);
+  const [fullscreen, setFullscreen] = useState(false);
   const [currentPath, setCurrentPath] = useState<string>();
 
   // @hiaaryan: The track the UI is meant to be showing, so a slower reply can be told apart.
@@ -47,20 +54,27 @@ function Player() {
   // @hiaaryan: The backend has no volume getter, so the UI asserts its own once the player is up.
   const levelled = useRef(false);
 
+  // @hiaaryan: While the handle is held the user owns `position`; nothing else may write it.
+  const scrubbing = useRef(false);
+
   useTauriEvent<{ path: string }>("track-change", async ({ path }) => {
     wanted.current = path;
     setCurrentPath(path);
 
-    const metadata = await commands.metadata(path, true);
+    // @hiaaryan: A track that advances on its own sends no `playback-change`, so until the
+    // next poll `position` is still the end of the last one — and the lyric clock with it.
+    if (!scrubbing.current) setPosition(0);
+
+    const metadata = await commands.metadata(path);
 
     // @hiaaryan: Reads vary per file, so skipping twice can land these out of order.
     if (metadata.status !== "ok" || wanted.current !== path) return;
 
     // @hiaaryan: Cleared, not fetched: the lookup waits for the card to be opened.
     setLyrics(undefined);
-    setFile(metadata.data.file[0]);
+    setFile(metadata.data.file);
     setCover(metadata.data.cover);
-    setMusic(metadata.data.tags[0]);
+    setMusic(metadata.data.tags ?? UNTAGGED);
     setPlaying(true);
 
     if (!levelled.current) {
@@ -68,9 +82,6 @@ function Player() {
       void commands.volume(volume);
     }
   });
-
-  // @hiaaryan: While the handle is held the user owns `position`; nothing else may write it.
-  const scrubbing = useRef(false);
 
   // @hiaaryan: The backend is the source of truth: a pause can start at the OS controls.
   useTauriEvent<{ playing: boolean; position: number }>(
@@ -81,13 +92,32 @@ function Player() {
     },
   );
 
+  // @hiaaryan: Every way `position` moves — the poll, a seek, a scrub, a new track — ends up
+  // in this state, so one effect keeps the lyric clock honest for all of them.
+  useEffect(() => syncClock(position, playing), [position, playing]);
+
+  // @hiaaryan: Nobody touches the machine while reading lyrics in full screen, so it would
+  // dim and sleep mid-song. Only while playing: left paused, it should sleep as usual.
+  const watching = fullscreen && playing;
+
+  useEffect(() => {
+    if (!watching) return;
+
+    void commands.awake(true);
+
+    return () => void commands.awake(false);
+  }, [watching]);
+
   // @hiaaryan: Keyed on the object, not the path: `currentPath` lands a render before the
   // tags do, so a path-keyed fetch would search using the previous track's title.
   const looked = useRef<FileTags>(undefined);
 
+  // @hiaaryan: The lyrics are on screen in the card or in full screen, never in both.
+  const reading = fullscreen || panel === "lyrics";
+
   // @hiaaryan: One lookup per track, and only for tracks whose lyrics someone asked to see.
   useEffect(() => {
-    if (panel !== "lyrics" || !file || looked.current === file) return;
+    if (!reading || !file || looked.current === file) return;
     looked.current = file;
 
     let cancelled = false;
@@ -108,7 +138,7 @@ function Player() {
     return () => {
       cancelled = true;
     };
-  }, [panel, file, music]);
+  }, [reading, file, music]);
 
   useEffect(() => {
     if (!playing) return;
@@ -124,36 +154,51 @@ function Player() {
     return () => clearInterval(interval);
   }, [playing]);
 
+  // @hiaaryan: One identity for the life of the player. The lyric view is memoised, and an
+  // inline handler would hand it a new prop on every one-second tick.
+  const seek = useCallback(async (timeInSeconds: number) => {
+    const response = await commands.seek(timeInSeconds);
+    if (response.status === "ok") setPosition(timeInSeconds);
+  }, []);
+
+  // @hiaaryan: Stable, so the memoised toolbar is not handed a new prop every second.
+  const expand = useCallback(() => setFullscreen(true), []);
+  const collapse = useCallback(() => setFullscreen(false), []);
+
   // @hiaaryan: A track is loaded but not looked up yet, so a lookup is either running or about to.
   const fetching = !!file && lyrics === undefined;
+
+  // @hiaaryan: Built once and placed in one of two homes. Unmounted when neither is showing
+  // it: `Panel` only hides, and a mounted view keeps its line timers and its word frame loop
+  // running on a card nobody can see — and two mounted views would run them twice.
+  const words = !reading ? null : fetching ? (
+    <Notice icon={{ name: Loading03Icon, className: "animate-spin" }}>
+      We are fetching the lyrics for this song.
+    </Notice>
+  ) : !lyrics ? (
+    <Notice icon={{ name: WaveTriangleIcon }}>
+      We could not find any lyrics for this song for now.
+    </Notice>
+  ) : lyrics.type === "plain" ? (
+    <PlainView lyrics={lyrics.lyrics} big={fullscreen} />
+  ) : (
+    <View
+      lyrics={lyrics.lyrics}
+      lines={lyrics.lines}
+      onSeek={seek}
+      big={fullscreen}
+    />
+  );
+
+  // @hiaaryan: One function for both seek bars, so a drag on either holds the poll off.
+  const scrub = useCallback((active: boolean) => {
+    scrubbing.current = active;
+  }, []);
 
   return (
     <>
       <Panel open={panel === "lyrics"} beam={fetching}>
-        {/* @hiaaryan: Unmounted when closed: `Panel` only hides, and a mounted view keeps
-            re-rendering every line each second as `time` ticks on a card nobody can see. */}
-        {panel !== "lyrics" ? null : fetching ? (
-          <PanelNotice icon={Loading03Icon} iconClassName="animate-spin">
-            We are fetching the lyrics for this song.
-          </PanelNotice>
-        ) : !lyrics ? (
-          <PanelNotice icon={WaveTriangleIcon}>
-            We could not find any lyrics for this song for now.
-          </PanelNotice>
-        ) : lyrics.type === "plain" ? (
-          <PlainView lyrics={lyrics.lyrics} />
-        ) : (
-          <View
-            lyrics={lyrics.lyrics}
-            time={position * 1000}
-            onSeek={async (timeInSeconds) => {
-              const response = await commands.seek(timeInSeconds);
-              if (response.status === "ok") {
-                setPosition(timeInSeconds);
-              }
-            }}
-          />
-        )}
+        {fullscreen ? null : words}
       </Panel>
 
       <Panel open={panel === "queue"}>
@@ -167,6 +212,7 @@ function Player() {
           setVolume={setVolume}
           panel={panel}
           setPanel={setPanel}
+          onExpand={expand}
         />
         <Transport
           music={music}
@@ -175,11 +221,24 @@ function Player() {
           playing={playing}
           position={position}
           setPosition={setPosition}
-          onScrub={(active) => {
-            scrubbing.current = active;
-          }}
+          onScrub={scrub}
+          onExpand={expand}
         />
       </div>
+
+      <Fullscreen
+        open={fullscreen}
+        onClose={collapse}
+        music={music}
+        file={file}
+        cover={cover}
+        playing={playing}
+        position={position}
+        setPosition={setPosition}
+        onScrub={scrub}
+      >
+        {fullscreen ? words : null}
+      </Fullscreen>
     </>
   );
 }

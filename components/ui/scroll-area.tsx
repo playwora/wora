@@ -52,7 +52,7 @@ const ScrollArea = React.forwardRef<
         </ScrollAreaBase.Viewport>
         {scrollbar && (
           <>
-            <ScrollAreaBase.Scrollbar className="wora-ts pointer-events-none m-4.5 my-auto flex h-[calc(100%-13.25rem)] w-1.5 justify-center rounded bg-foreground/10 opacity-0 transition-opacity data-hovering:pointer-events-auto data-hovering:opacity-100 data-hovering:delay-0 data-scrolling:pointer-events-auto data-scrolling:opacity-100 data-scrolling:duration-0">
+            <ScrollAreaBase.Scrollbar className="wora-ts pointer-events-none mx-4.5 my-auto flex h-[calc(100%-13.25rem)] w-1.5 justify-center rounded bg-foreground/10 opacity-0 data-hovering:pointer-events-auto data-hovering:opacity-100 data-scrolling:pointer-events-auto data-scrolling:opacity-100">
               <ScrollAreaBase.Thumb className="w-full rounded bg-foreground/20" />
             </ScrollAreaBase.Scrollbar>
             <ScrollAreaBase.Corner />

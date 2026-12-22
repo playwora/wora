@@ -1,15 +1,9 @@
-import Image from "next/image";
+import { Logo } from "@/components/ui/logo";
 
 export default function TitleBar() {
   return (
-    <div className="absolute top-0 z-999 mx-auto flex w-full items-center justify-center gap-2 py-4">
-      <Image
-        src="/wora.png"
-        alt="Wora Logo"
-        width={18}
-        height={18}
-        className="object-contain opacity-90 invert dark:invert-0"
-      />
+    <div className="absolute top-0 z-999 flex w-full items-center justify-center gap-2 py-4">
+      <Logo width={18} height={18} />
       <span className="text-xs">Wora</span>
     </div>
   );

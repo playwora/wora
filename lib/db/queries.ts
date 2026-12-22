@@ -3,6 +3,17 @@ import { asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "./proxy";
 import { albums, settings, songs } from "./schema";
 
+// @hiaaryan: A track as every list shows it. The cover lives on the album, so each query
+// that selects this joins to it.
+const TRACK = {
+  id: songs.id,
+  path: songs.path,
+  name: songs.name,
+  artist: songs.artist,
+  duration: songs.duration,
+  cover: albums.cover,
+};
+
 export const getAlbums = async () => {
   return await db.select().from(albums).orderBy(asc(albums.name));
 };
@@ -34,13 +45,7 @@ export type Song = Awaited<ReturnType<typeof getAlbumSongs>>[number];
 export const getSongsByPaths = async (paths: string[]) => {
   if (paths.length === 0) return [];
   return await db
-    .select({
-      path: songs.path,
-      name: songs.name,
-      artist: songs.artist,
-      duration: songs.duration,
-      cover: albums.cover,
-    })
+    .select(TRACK)
     .from(songs)
     .leftJoin(albums, eq(songs.album, albums.id))
     .where(inArray(songs.path, paths));
@@ -52,14 +57,7 @@ export type QueueSong = Awaited<ReturnType<typeof getSongsByPaths>>[number];
 // @hiaaryan: Every track alphabetically; without `collate nocase` SQLite sorts capitals first.
 export const getAllSongs = async () => {
   return await db
-    .select({
-      id: songs.id,
-      path: songs.path,
-      name: songs.name,
-      artist: songs.artist,
-      duration: songs.duration,
-      cover: albums.cover,
-    })
+    .select(TRACK)
     .from(songs)
     .leftJoin(albums, eq(songs.album, albums.id))
     .orderBy(sql`${songs.name} collate nocase`);
@@ -67,6 +65,38 @@ export const getAllSongs = async () => {
 
 // @hiaaryan: A row as `getAllSongs` returns it.
 export type LibrarySong = Awaited<ReturnType<typeof getAllSongs>>[number];
+
+// @hiaaryan: Matched in SQLite, not in the page. A 10k-track library must not be pulled into
+// memory to answer one query, and `limit` keeps the palette to what it can show anyway.
+export const search = async (query: string, limit: number) => {
+  // @hiaaryan: `%` and `_` are LIKE wildcards, so a user typing one must not widen the search.
+  const pattern = `%${query.replace(/[!%_]/g, (char) => `!${char}`)}%`;
+
+  const [matchedAlbums, matchedSongs] = await Promise.all([
+    db
+      .select()
+      .from(albums)
+      .where(
+        sql`${albums.name} like ${pattern} escape '!' or ${albums.artist} like ${pattern} escape '!'`,
+      )
+      .orderBy(sql`${albums.name} collate nocase`)
+      .limit(limit),
+    db
+      .select(TRACK)
+      .from(songs)
+      .leftJoin(albums, eq(songs.album, albums.id))
+      .where(
+        sql`${songs.name} like ${pattern} escape '!' or ${songs.artist} like ${pattern} escape '!'`,
+      )
+      .orderBy(sql`${songs.name} collate nocase`)
+      .limit(limit),
+  ]);
+
+  return { albums: matchedAlbums, songs: matchedSongs };
+};
+
+// @hiaaryan: What one search yields, inferred from the query rather than restated.
+export type LibraryMatches = Awaited<ReturnType<typeof search>>;
 
 // @hiaaryan: The folder chosen at setup; startup routes on whether it is still there.
 export const getLibraryFolder = async () => {

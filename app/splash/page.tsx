@@ -1,8 +1,8 @@
 "use client";
 
-import Image from "next/image";
 import { useState } from "react";
 
+import { Logo } from "@/components/ui/logo";
 import { Progress } from "@/components/ui/progress";
 import { useTauriEvent } from "@/lib/events";
 
@@ -14,13 +14,7 @@ export default function Splashscreen() {
 
   return (
     <main className="flex h-dvh w-full flex-col items-center justify-center gap-5 rounded-2xl bg-background px-10">
-      <Image
-        src="/wora.png"
-        alt=""
-        width={34}
-        height={40}
-        className="object-contain opacity-90 invert dark:invert-0"
-      />
+      <Logo width={34} height={40} alt="" />
       <div className="flex w-full flex-col items-center gap-3">
         <Progress className="w-full" value={progress} max={100} />
         <p className="font-mono text-xs opacity-30">

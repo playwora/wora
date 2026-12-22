@@ -4,6 +4,7 @@ import { JetBrains_Mono, Maven_Pro } from "next/font/google";
 import { usePathname } from "next/navigation";
 
 import TitleBar from "@/components/layout/title-bar";
+import { Veil } from "@/components/ui/veil";
 
 import "./globals.css";
 
@@ -32,6 +33,7 @@ export default function RootLayout({
       >
         {splash ? null : <TitleBar />}
         {children}
+        {splash ? null : <Veil />}
       </body>
     </html>
   );

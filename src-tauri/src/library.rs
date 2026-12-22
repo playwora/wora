@@ -17,6 +17,8 @@ use std::{
 };
 use tauri::{AppHandle, Manager};
 
+use crate::logged;
+
 #[derive(Debug, Serialize, Type)]
 pub struct AlbumTags {
     pub name: String,
@@ -67,8 +69,9 @@ fn is_lossless(file_type: FileType, bit_depth: Option<u8>) -> bool {
 
 #[derive(Debug, Serialize, Type)]
 pub struct TrackMetadata {
-    pub file: Vec<FileTags>,
-    pub tags: Vec<MusicTags>,
+    pub file: FileTags,
+    // @hiaaryan: `None` for a file that carries no tags at all.
+    pub tags: Option<MusicTags>,
     pub cover: Option<String>,
 }
 
@@ -85,21 +88,18 @@ fn cache_cover(app: &AppHandle, album: &AlbumTags, picture: &Picture) -> Option<
     album.name.hash(&mut hasher);
     album.artist.hash(&mut hasher);
 
-    let directory = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| eprintln!("Failed to resolve app data dir: {}", e))
-        .ok()?
-        .join("albums");
-    let file = directory.join(format!("{:016x}-{}.jpg", hasher.finish(), COVER_MAX_EDGE));
+    let directory = logged(app.path().app_data_dir(), "resolve the app data dir")?.join("albums");
+    let file = directory.join(format!("{:016x}-{COVER_MAX_EDGE}.jpg", hasher.finish()));
+    let cached = || Some(file.to_string_lossy().into_owned());
 
     if file.exists() {
-        return Some(file.to_string_lossy().into_owned());
+        return cached();
     }
 
-    let decoded = image::load_from_memory(picture.data())
-        .map_err(|e| eprintln!("Failed to decode cover for {}: {}", album.name, e))
-        .ok()?;
+    let decoded = logged(
+        image::load_from_memory(picture.data()),
+        format_args!("decode the cover of {}", album.name),
+    )?;
 
     // @hiaaryan: Fits inside the box and keeps the aspect ratio rather than squashing.
     let resized = if decoded.width() > COVER_MAX_EDGE || decoded.height() > COVER_MAX_EDGE {
@@ -109,107 +109,77 @@ fn cache_cover(app: &AppHandle, album: &AlbumTags, picture: &Picture) -> Option<
     };
 
     let mut encoded = Vec::new();
-    if let Err(e) =
-        JpegEncoder::new_with_quality(&mut encoded, COVER_QUALITY).encode_image(&resized.to_rgb8())
-    {
-        eprintln!("Failed to encode cover for {}: {}", album.name, e);
-        return None;
-    }
-
-    if let Err(e) = fs::create_dir_all(&directory) {
-        eprintln!("Failed to create {}: {}", directory.display(), e);
-        return None;
-    }
+    logged(
+        JpegEncoder::new_with_quality(&mut encoded, COVER_QUALITY).encode_image(&resized.to_rgb8()),
+        format_args!("encode the cover of {}", album.name),
+    )?;
+    logged(
+        fs::create_dir_all(&directory),
+        format_args!("create {}", directory.display()),
+    )?;
 
     // @hiaaryan: Threads race on this path, so write aside and rename: the swap is atomic.
     let staged = file.with_extension(format!("jpg.{:?}", thread::current().id()));
-    if let Err(e) = fs::write(&staged, &encoded) {
-        eprintln!("Failed to write cover {}: {}", staged.display(), e);
-        return None;
-    }
-    if let Err(e) = fs::rename(&staged, &file) {
-        eprintln!("Failed to place cover {}: {}", file.display(), e);
+    logged(
+        fs::write(&staged, &encoded),
+        format_args!("write the cover {}", staged.display()),
+    )?;
+
+    if logged(
+        fs::rename(&staged, &file),
+        format_args!("place the cover {}", file.display()),
+    )
+    .is_none()
+    {
         let _ = fs::remove_file(&staged);
         return None;
     }
 
-    Some(file.to_string_lossy().into_owned())
+    cached()
 }
 
-pub(crate) fn read_metadata(
-    app: &AppHandle,
-    path: String,
-    want_cover: bool,
-) -> Result<TrackMetadata, String> {
-    let tagged = Probe::open(&path)
-        .and_then(|probe| probe.read())
-        .map_err(|e| format!("failed to read {}: {}", path, e))?;
+pub(crate) fn read_metadata(app: &AppHandle, path: &str) -> Result<TrackMetadata, String> {
+    let tagged = Probe::open(path)
+        .and_then(Probe::read)
+        .map_err(|e| format!("failed to read {path}: {e}"))?;
 
     let properties = tagged.properties();
-    let tags_vec: Vec<MusicTags> = tagged
-        .tags()
-        .last()
-        .map(|t| {
-            let name = t
-                .get_string(ItemKey::AlbumTitle)
-                .unwrap_or_default()
-                .to_string();
+    let tags = tagged.tags().last().map(|tag| {
+        let text = |key| tag.get_string(key).unwrap_or_default().to_string();
 
-            let artist = t
-                .get_string(ItemKey::AlbumArtist)
-                .unwrap_or("Unknown Artist")
-                .to_string();
-
-            let year = t
-                .get_string(ItemKey::RecordingDate)
-                .unwrap_or_default()
-                .parse::<u32>()
-                .unwrap_or_default();
-
-            MusicTags {
-                title: t
-                    .get_string(ItemKey::TrackTitle)
-                    .unwrap_or_default()
+        MusicTags {
+            title: text(ItemKey::TrackTitle),
+            artist: text(ItemKey::TrackArtist),
+            album: AlbumTags {
+                name: text(ItemKey::AlbumTitle),
+                artist: tag
+                    .get_string(ItemKey::AlbumArtist)
+                    .unwrap_or("Unknown Artist")
                     .to_string(),
-
-                artist: t
-                    .get_string(ItemKey::TrackArtist)
-                    .unwrap_or_default()
-                    .to_string(),
-
-                album: AlbumTags { name, artist, year },
-                track: tag_number(t, ItemKey::TrackNumber),
-                disc: tag_number(t, ItemKey::DiscNumber),
-            }
-        })
-        .into_iter()
-        .collect();
+                year: text(ItemKey::RecordingDate).parse().unwrap_or_default(),
+            },
+            track: tag_number(tag, ItemKey::TrackNumber),
+            disc: tag_number(tag, ItemKey::DiscNumber),
+        }
+    });
 
     let lossless = is_lossless(tagged.file_type(), properties.bit_depth());
-    let file_vec = vec![FileTags {
-        path: path.clone(),
+    let file = FileTags {
+        path: path.to_owned(),
         duration: properties.duration().as_secs_f64(),
         sample_rate: properties.sample_rate().unwrap_or_default(),
         bit_depth: properties.bit_depth().unwrap_or_default(),
         lossless,
         // @hiaaryan: Only meaningful alongside `lossless`: lossy files report high rates too.
         hi_res: lossless && is_hi_res(properties.bit_depth(), properties.sample_rate()),
-    }];
-
-    let cover = if want_cover {
-        tagged
-            .tags()
-            .iter()
-            .find_map(|t| t.pictures().first())
-            .zip(tags_vec.first())
-            .and_then(|(picture, tags)| cache_cover(app, &tags.album, picture))
-    } else {
-        None
     };
 
-    Ok(TrackMetadata {
-        tags: tags_vec,
-        file: file_vec,
-        cover,
-    })
+    let cover = tagged
+        .tags()
+        .iter()
+        .find_map(|tag| tag.pictures().first())
+        .zip(tags.as_ref())
+        .and_then(|(picture, tags)| cache_cover(app, &tags.album, picture));
+
+    Ok(TrackMetadata { file, tags, cover })
 }

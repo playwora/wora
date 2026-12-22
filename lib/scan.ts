@@ -66,7 +66,7 @@ export async function scan(
     >();
 
     for (const song of metadata.data) {
-      const tags = song.tags[0];
+      const { tags } = song;
       if (!tags) continue;
       const key = albumKey(tags.album.name, tags.album.artist);
       if (!uniqueAlbums.has(key)) {
@@ -94,9 +94,8 @@ export async function scan(
     onProgress?.(90);
 
     const rows = metadata.data.flatMap((song) => {
-      const tags = song.tags[0];
-      const file = song.file[0];
-      if (!tags || !file) return [];
+      const { tags, file } = song;
+      if (!tags) return [];
 
       const album = albumIds.get(albumKey(tags.album.name, tags.album.artist));
       if (album === undefined) return [];

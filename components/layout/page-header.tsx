@@ -2,7 +2,7 @@
 
 import { motion } from "motion/react";
 
-import { REVEAL_DURATION, REVEAL_EASE, REVEAL_ON_MOUNT } from "@/lib/motion";
+import { REVEAL_ON_MOUNT, revealTiming } from "@/lib/motion";
 
 // @hiaaryan: The heading every page opens with, so titles sit in the same place throughout.
 export function PageHeader({
@@ -18,7 +18,7 @@ export function PageHeader({
   return (
     <motion.div
       {...REVEAL_ON_MOUNT}
-      transition={{ duration: REVEAL_DURATION, delay, ease: REVEAL_EASE }}
+      transition={revealTiming(delay)}
       className="flex flex-col gap-1"
     >
       <p className="text-2xl">{title}</p>

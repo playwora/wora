@@ -5,6 +5,20 @@ import React, { useCallback, useMemo } from "react";
 import { cn } from "@/lib/utils";
 
 import type { LineProps } from "./types";
+import { Words } from "./words";
+
+// @hiaaryan: The full-screen sizes. Switched by `data-big` on the view, not by a prop: the
+// line is memoised, and how large it is drawn is nothing it needs to re-render for. Sized
+// off the window so a line fills the same share of the column on any display, with the
+// captions at half of it throughout.
+export const BIG_TEXT =
+  "group-data-big/lyrics:text-[clamp(2.25rem,3vw,4.5rem)] group-data-big/lyrics:leading-tight";
+export const CAPTION =
+  "text-base text-foreground/50 first-letter:uppercase group-data-big/lyrics:text-[clamp(1.125rem,1.5vw,2.25rem)]";
+
+// @hiaaryan: A line reads right to left when its first letter does. Decided from the lyric
+// alone, so a Latin caption above an Arabic line does not turn the line around.
+const RTL = /^[^\p{L}]*[\p{Script=Arabic}\p{Script=Hebrew}]/u;
 
 export const Line = React.memo<LineProps>(
   ({
@@ -13,7 +27,6 @@ export const Line = React.memo<LineProps>(
     isActive,
     effectiveActiveIndex,
     shouldAnimateTransform,
-    yOffset,
     lyricRef,
     onSeek,
     isUserScrolling,
@@ -22,14 +35,15 @@ export const Line = React.memo<LineProps>(
 
     const lineStyle: React.CSSProperties = useMemo(
       () => ({
-        transform: `translateY(${yOffset}px) translateZ(0)`,
+        // @hiaaryan: `--y` is the list's shared offset, set on the container by the view.
+        transform: "translateY(var(--y, 0px)) translateZ(0)",
         transitionProperty: "transform",
         transitionDuration: shouldAnimateTransform ? "1200ms" : "0ms",
         transitionDelay: shouldAnimateTransform ? `${distance * 60}ms` : "0ms",
         transitionTimingFunction: "cubic-bezier(0.25, 0.4, 0.25, 1)",
         willChange: shouldAnimateTransform ? "transform" : "auto",
       }),
-      [distance, yOffset, shouldAnimateTransform],
+      [distance, shouldAnimateTransform],
     );
 
     const textStyle: React.CSSProperties = useMemo(
@@ -41,7 +55,9 @@ export const Line = React.memo<LineProps>(
           : isActive
             ? "blur(0px)"
             : "blur(2px)",
-        transitionProperty: "opacity, transform, filter, color",
+        // @hiaaryan: `--lyric-rest` is how dim the unsung words of the line are. It rides the
+        // same 800ms as the rest, or the word mask would cut in on the frame the line lights.
+        transitionProperty: "opacity, transform, filter, color, --lyric-rest",
         transitionDuration: "800ms",
         transitionTimingFunction: "cubic-bezier(0.25, 0.1, 0.25, 1)",
         willChange: isActive ? "opacity, transform" : "auto",
@@ -49,20 +65,20 @@ export const Line = React.memo<LineProps>(
       [isActive, isUserScrolling],
     );
 
-    const bracketStyle: React.CSSProperties = useMemo(
-      () => ({
-        opacity: isActive
-          ? lyric.position === "above"
-            ? 0.8
-            : 0.7
-          : lyric.position === "above"
-            ? 0.4
-            : 0.3,
-        transitionProperty: "opacity",
-        transitionDuration: "500ms",
-        transitionTimingFunction: "cubic-bezier(0.25, 0.1, 0.25, 1)",
-      }),
-      [isActive, lyric.position],
+    // @hiaaryan: A caption fades with its line but never reaches full strength, and the one
+    // above sits a step brighter than the one below. One with its own timed words also
+    // turns white while its line is active, so its sung words read as lit like the line's.
+    const [aboveStyle, belowStyle] = useMemo(
+      () =>
+        [isActive ? 0.8 : 0.4, isActive ? 0.7 : 0.3].map(
+          (opacity): React.CSSProperties => ({
+            opacity,
+            transitionProperty: "opacity, color",
+            transitionDuration: "500ms",
+            transitionTimingFunction: "cubic-bezier(0.25, 0.1, 0.25, 1)",
+          }),
+        ),
+      [isActive],
     );
 
     const handleSeek = useCallback(() => {
@@ -82,13 +98,10 @@ export const Line = React.memo<LineProps>(
     );
 
     return (
-      <div
-        ref={lyricRef}
-        className="lyric-line w-full origin-left text-left"
-        style={lineStyle}
-      >
+      <div ref={lyricRef} className="w-full" style={lineStyle}>
         <button
           type="button"
+          dir={RTL.test(lyric.text) ? "rtl" : "ltr"}
           style={textStyle}
           onClick={handleSeek}
           onKeyDown={handleKeyDown}
@@ -100,39 +113,53 @@ export const Line = React.memo<LineProps>(
               : undefined
           }
           className={cn(
-            "lyric-text origin-left text-2xl font-semibold tracking-tight",
+            "lyric-text origin-left text-2xl font-semibold tracking-tight rtl:origin-right",
+            BIG_TEXT,
             isActive ? "active text-foreground" : "text-foreground/30",
             onSeek && "cursor-pointer hover:text-foreground/80",
-            "w-full border-0 bg-transparent p-0 text-left",
+            "w-full text-start",
             !onSeek && "cursor-default",
           )}
         >
-          {lyric.bracket && lyric.position === "above" && (
+          {lyric.above && (
             <div
-              className="mb-1 text-base text-foreground/50 first-letter:uppercase"
-              style={bracketStyle}
+              className={cn(
+                "mb-1",
+                CAPTION,
+                isActive && lyric.aboveWords && "text-foreground",
+              )}
+              style={aboveStyle}
             >
-              {lyric.bracket}
+              {lyric.aboveWords ? (
+                <Words words={lyric.aboveWords} active={isActive} />
+              ) : (
+                lyric.above
+              )}
             </div>
           )}
 
-          <div
-            className={cn(
-              "text-pretty first-letter:uppercase",
-              // @hiaaryan: The bracket caption's size and weight, in the line's own slot.
-              lyric.section && "text-base font-normal text-foreground/50",
+          <div className="text-pretty first-letter:uppercase">
+            {lyric.words ? (
+              <Words words={lyric.words} active={isActive} />
+            ) : (
+              lyric.text
             )}
-            style={lyric.section ? bracketStyle : undefined}
-          >
-            {lyric.text}
           </div>
 
-          {lyric.bracket && lyric.position !== "above" && (
+          {lyric.below && (
             <div
-              className="mt-1 text-base text-foreground/50 first-letter:uppercase"
-              style={bracketStyle}
+              className={cn(
+                "mt-1",
+                CAPTION,
+                isActive && lyric.belowWords && "text-foreground",
+              )}
+              style={belowStyle}
             >
-              {lyric.bracket}
+              {lyric.belowWords ? (
+                <Words words={lyric.belowWords} active={isActive} />
+              ) : (
+                lyric.below
+              )}
             </div>
           )}
         </button>

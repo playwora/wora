@@ -49,7 +49,6 @@ pub(crate) enum Presence {
     },
 }
 
-#[derive(Clone)]
 pub(crate) struct DiscordPresence {
     tx: Sender<Presence>,
 }
@@ -111,27 +110,20 @@ fn run(rx: Receiver<Presence>) {
         }
 
         if !connected {
-            let due = match last_connect_attempt {
-                Some(attempt) => attempt.elapsed() >= RECONNECT_INTERVAL,
-                None => true,
-            };
-            if !due {
+            if last_connect_attempt.is_some_and(|attempt| attempt.elapsed() < RECONNECT_INTERVAL) {
                 continue;
             }
 
             last_connect_attempt = Some(Instant::now());
-            match client.connect() {
-                Ok(()) => connected = true,
-                // @hiaaryan: Discord simply isn't running; not worth logging loudly.
-                Err(_) => continue,
+            // @hiaaryan: A failure means Discord simply isn't running; not worth logging.
+            if client.connect().is_err() {
+                continue;
             }
+            connected = true;
         }
 
         if let Some(sent) = last_sent {
-            let waited = sent.elapsed();
-            if waited < MIN_UPDATE_INTERVAL {
-                thread::sleep(MIN_UPDATE_INTERVAL - waited);
-            }
+            thread::sleep(MIN_UPDATE_INTERVAL.saturating_sub(sent.elapsed()));
         }
 
         if write(&mut client, &state).is_err() {
@@ -177,26 +169,21 @@ fn apply(state: &mut State, artwork: &mut HashMap<String, Option<String>>, updat
 }
 
 fn write(client: &mut DiscordIpcClient, state: &State) -> Result<(), RpcError> {
-    let Some(current) = state.current.as_ref() else {
+    // @hiaaryan: Matches the Deno original: nothing is shown while paused.
+    let Some(current) = state.current.as_ref().filter(|_| state.playing) else {
         return client.clear_activity();
     };
-
-    // @hiaaryan: Matches the Deno original: nothing is shown while paused.
-    if !state.playing {
-        return client.clear_activity();
-    }
 
     let title = clamp(&current.title);
     let artist = clamp(&current.artist);
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as i64;
-    let start = now - state.position.as_millis() as i64;
+        .unwrap_or_default();
+    let start = millis(now) - millis(state.position);
 
     let mut timestamps = Timestamps::new().start(start);
     if let Some(duration) = current.duration {
-        timestamps = timestamps.end(start + duration.as_millis() as i64);
+        timestamps = timestamps.end(start + millis(duration));
     }
 
     let assets = Assets::new().large_image(current.image.as_deref().unwrap_or(FALLBACK_IMAGE));
@@ -211,6 +198,11 @@ fn write(client: &mut DiscordIpcClient, state: &State) -> Result<(), RpcError> {
         .timestamps(timestamps);
 
     client.set_activity(activity)
+}
+
+// @hiaaryan: Discord's timestamps are signed milliseconds.
+fn millis(duration: Duration) -> i64 {
+    i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
 }
 
 // @hiaaryan: Pads short values and truncates long ones; Discord rejects anything else.
@@ -277,12 +269,10 @@ struct SearchResponse {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct SearchResult {
-    #[serde(rename = "collectionName")]
     collection_name: Option<String>,
-    #[serde(rename = "artistName")]
     artist_name: Option<String>,
-    #[serde(rename = "artworkUrl100")]
     artwork_url100: Option<String>,
 }
 

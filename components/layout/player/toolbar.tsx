@@ -3,6 +3,7 @@
 import {
   AiMicIcon,
   AudioWave01Icon,
+  FullscreenIcon,
   InformationCircleIcon,
   Menu03Icon,
   VolumeHighIcon,
@@ -10,6 +11,7 @@ import {
 } from "@hugeicons-pro/core-bulk-rounded";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { motion } from "motion/react";
+import { memo } from "react";
 
 import { commands, type FileTags } from "@/bindings";
 import { Slider, sliderValue } from "@/components/ui/slider";
@@ -20,19 +22,32 @@ import { FormatBadge, PILL, Pill } from "./pill";
 
 export type PanelKind = "lyrics" | "queue" | null;
 
+// @hiaaryan: Hoisted, so motion is handed the same variants every render.
+const VOLUME_VARIANTS = {
+  open: { width: 112, marginLeft: 0, transition: PILL_SPRING },
+  closed: {
+    width: 0,
+    marginLeft: -8,
+    transition: { ...PILL_SPRING, bounce: 0 },
+  },
+};
+
 // @hiaaryan: The row above the player: what the file is, how loud, and which card is open.
-export function Toolbar({
+// Memoised: none of it depends on the position, which is what re-renders the player each second.
+export const Toolbar = memo(function Toolbar({
   file,
   volume,
   setVolume,
   panel,
   setPanel,
+  onExpand,
 }: {
   file: FileTags | undefined;
   volume: number;
   setVolume: (level: number) => void;
   panel: PanelKind;
   setPanel: React.Dispatch<React.SetStateAction<PanelKind>>;
+  onExpand: () => void;
 }) {
   const format = !file
     ? "----"
@@ -57,17 +72,7 @@ export function Toolbar({
           className="relative h-full w-fit"
         >
           <HugeiconsIcon icon={VolumeHighIcon} size={18} />
-          <motion.div
-            variants={{
-              open: { width: 112, marginLeft: 0, transition: PILL_SPRING },
-              closed: {
-                width: 0,
-                marginLeft: -8,
-                transition: { ...PILL_SPRING, bounce: 0 },
-              },
-            }}
-            className="overflow-hidden"
-          >
+          <motion.div variants={VOLUME_VARIANTS} className="overflow-hidden">
             <Slider
               className="w-28"
               value={[volume]}
@@ -110,7 +115,13 @@ export function Toolbar({
             setPanel((open) => (open === "queue" ? null : "queue"))
           }
         />
+        <HugeiconsIcon
+          icon={FullscreenIcon}
+          size={16}
+          className="cursor-pointer text-foreground/50"
+          onClick={onExpand}
+        />
       </div>
     </div>
   );
-}
+});

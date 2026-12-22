@@ -7,7 +7,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import Image from "next/image";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { commands } from "@/bindings";
 import { getSongsByPaths, type QueueSong } from "@/lib/db/queries";
@@ -62,7 +62,9 @@ function Marker({
   );
 }
 
-function Row({
+// @hiaaryan: Memoised: the column re-renders whenever the shared offset moves, but a row's own
+// props only change when it becomes the playing one.
+const Row = memo(function Row({
   song,
   path,
   active,
@@ -79,9 +81,9 @@ function Row({
         transitionDuration: `${FADE_MS}ms`,
         transitionTimingFunction: FADE_EASE,
       }}
-      className="flex w-full items-center gap-3 rounded-2xl px-4 py-2"
+      className="flex w-full items-center gap-3 px-4 py-2"
     >
-      <div className="relative aspect-square size-12 shrink-0">
+      <div className="relative size-12 shrink-0">
         <Image
           src={song?.cover ? convertFileSrc(song.cover) : "/album.png"}
           alt=""
@@ -90,21 +92,23 @@ function Row({
         />
       </div>
       <div className="flex w-full flex-col overflow-hidden mask-r-from-50% mask-r-to-90% text-nowrap">
-        <p className="flex items-center gap-2 text-xs font-medium text-foreground">
+        <p className="text-xs font-medium text-foreground">
           {song?.name ?? path.split("/").pop()}
         </p>
         <p className="text-xs text-foreground/50">
           {song?.artist ?? "Unknown Artist"}
         </p>
-        <p className="mt-1.5 shrink-0 font-mono text-[10px] text-foreground/30">
+        <p className="mt-1.5 font-mono text-[10px] text-foreground/30">
           {convertTime(song?.duration)}
         </p>
       </div>
     </div>
   );
-}
+});
 
-export function Queue({
+// @hiaaryan: Memoised: the player above re-renders every second for the seek bar, and this
+// was restyling every row of the queue each time for props that had not changed.
+export const Queue = memo(function Queue({
   open,
   currentPath,
 }: {
@@ -277,4 +281,4 @@ export function Queue({
       ) : null}
     </div>
   );
-}
+});

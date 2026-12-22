@@ -19,7 +19,10 @@ const nextConfig: NextConfig = {
   assetPrefix: isProd ? undefined : `http://${internalHost}:3000`,
   experimental: {
     // Prod bundle measured byte-identical, but dev doesn't tree-shake the icon barrel.
-    optimizePackageImports: ["@hugeicons-pro/core-bulk-rounded"],
+    optimizePackageImports: [
+      "@hugeicons-pro/core-solid-rounded",
+      "@hugeicons-pro/core-bulk-rounded",
+    ],
   },
 };
 

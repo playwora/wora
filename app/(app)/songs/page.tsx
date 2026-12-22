@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { ROW_HEIGHT, TrackRow } from "@/components/layout/track-row";
@@ -32,6 +32,12 @@ export default function Songs() {
     [songs],
   );
 
+  // @hiaaryan: Stable, so a row's props do not change when the window moves.
+  const play = useCallback(
+    (index: number) => void playFrom(songs, index),
+    [songs],
+  );
+
   const below = Math.max(0, songs.length - start - span);
 
   return (
@@ -56,9 +62,9 @@ export default function Songs() {
             artist={song.artist}
             duration={song.duration}
             cover={song.cover}
-            index={offset}
+            index={start + offset}
             onScroll
-            onSelect={() => void playFrom(songs, start + offset)}
+            onSelect={play}
           />
         ))}
 
