@@ -328,8 +328,8 @@ const GradualBlur: React.FC<GradualBlurProps> = (props) => {
   }, [isVisible, animated, onAnimationComplete, duration]);
 
   return (
-    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Visual hover effect only, not interactive
     <div
+      role="presentation"
       ref={containerRef}
       className={`isolate ${config.className}`}
       style={containerStyle}

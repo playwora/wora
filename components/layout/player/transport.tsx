@@ -9,7 +9,6 @@ import { cn } from "@/lib/utils";
 import { Buttons, Scrubber } from "./controls";
 import { PILL } from "./pill";
 
-// @hiaaryan: The player proper: what is playing, the transport, and where you are in it.
 export function Transport({
   music,
   file,
@@ -18,6 +17,7 @@ export function Transport({
   position,
   setPosition,
   onScrub,
+  onPreview,
   onExpand,
 }: {
   music: MusicTags;
@@ -28,6 +28,7 @@ export function Transport({
   setPosition: (seconds: number) => void;
   // @hiaaryan: True while the handle is held, so the position poll stands down.
   onScrub: (active: boolean) => void;
+  onPreview: (seconds: number | null) => void;
   onExpand: () => void;
 }) {
   return (
@@ -63,6 +64,7 @@ export function Transport({
           duration={file?.duration}
           setPosition={setPosition}
           onScrub={onScrub}
+          onPreview={onPreview}
         />
       </div>
     </div>

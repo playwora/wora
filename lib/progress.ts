@@ -1,5 +1,5 @@
-// @hiaaryan: `scan` reports once per file found, which is far more often than anything
-// downstream can use. Whole percents only, so a big library is not thousands of updates.
+// @hiaaryan: Whole percents only: a big scan reports thousands of times, and this passes on a
+// hundred.
 export function wholePercent(report: (progress: number) => void) {
   let last = -1;
 

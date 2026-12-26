@@ -28,7 +28,7 @@ const LABEL_SHOW_MS = 300;
 const LABEL_RETURN_MS = 800;
 const LABEL_BLUR = 3;
 
-// @hiaaryan: Air around the playing row, in the transform — as margin it would jerk two rows per index change.
+// @hiaaryan: Air around the playing row, in the transform: as margin it would jerk two rows per index change.
 const ACTIVE_SPACING = 32;
 
 // @hiaaryan: An overlay, never a list item: in the flow it would shift every row below on each change.

@@ -7,37 +7,31 @@ import { clockMs, clockPlaying, subscribeClock } from "@/lib/clock";
 import { HELD_MIN_MS } from "./parse";
 import type { WordProps } from "./types";
 
-// @hiaaryan: How long the swell takes to arrive and to leave. Slow on purpose: at 450ms the
-// letters read as jumping up rather than rising.
+// @hiaaryan: Slow on purpose: at 450ms the letters read as jumping up rather than rising.
 const ATTACK_MS = 800;
 const RELEASE_MS = 900;
 
-// @hiaaryan: A short note gives the attack this share of itself, so it still peaks before
-// the note is over.
+// @hiaaryan: A short note gives the attack this share of itself, so it still peaks before it is
+// over.
 const ATTACK_SHARE = 0.7;
 
-// @hiaaryan: Each letter of a held word follows the one before by this much, so the word
-// swells left to right instead of popping as a block.
+// @hiaaryan: Each letter follows the one before by this much, so the word swells left to right.
 const LETTER_STAGGER_MS = 70;
 
-// @hiaaryan: A note at the threshold glows at this share of full; one HELD_RAMP_MS longer
-// than that reaches all of it.
+// @hiaaryan: A note at the threshold glows at this share; HELD_RAMP_MS longer reaches all of it.
 const HELD_FLOOR = 0.6;
 const HELD_RAMP_MS = 1500;
 
-// @hiaaryan: Letters are only safe to pull apart where each one is its own glyph. Split
-// Devanagari or Arabic the same way and the shaping between letters is gone.
+// @hiaaryan: Only where each letter is its own glyph: splitting Devanagari or Arabic breaks the
+// shaping.
 const SPLITTABLE = /^[\p{Script=Latin}\p{N}\p{P}\p{S}]+$/u;
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
 
-// @hiaaryan: Ease-out, both ways: the swell arrives quickly and settles, and leaves quickly
-// and trails off. Tried symmetric; it read as sluggish next to a note that starts on the beat.
-// What made ease-out look like a snap before was the 450ms attack and unpromoted text, not
-// the curve.
+// @hiaaryan: Ease-out both ways: symmetric read as sluggish next to a note that starts on the beat.
 const ease = (x: number) => 1 - (1 - x) ** 3;
 
-// @hiaaryan: 0 → 1 over the attack, held through the note, back to 0 after it ends.
+// @hiaaryan: 0 to 1 over the attack, held through the note, back to 0 after it ends.
 function swell(now: number, start: number, end: number) {
   if (now <= start) return 0;
 
@@ -53,8 +47,7 @@ function swell(now: number, start: number, end: number) {
 const lettersOf = (text: string) =>
   SPLITTABLE.test(text) ? Array.from(text) : [text];
 
-// @hiaaryan: Writes a custom property only when its value moved. Most words in a line are
-// either finished or not started, so most frames touch one element.
+// @hiaaryan: Writes a custom property only when its value moved, so most frames touch one element.
 function put(
   el: HTMLElement,
   name: string,
@@ -69,13 +62,11 @@ function put(
   el.style.setProperty(name, String(rounded));
 }
 
-// @hiaaryan: Japanese and Chinese are written without spaces and may wrap between almost any
-// two characters. A lyricsfile times them a phrase at a time, and a phrase in one no-wrap
-// box ran straight off the card.
+// @hiaaryan: Japanese and Chinese wrap between almost any two characters; one no-wrap box ran off
+// the card.
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 
-// @hiaaryan: The exceptions to "almost any": what may not begin a line, what may not end
-// one, and Latin runs inside a phrase ("tattoo"), which stay whole.
+// @hiaaryan: The exceptions: what may not begin a line, what may not end one, and Latin runs.
 const NO_START =
   /[\s、。，．・：；？！）］｝〉》」』】〕ー～…‥ゝゞ々ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ,.!?)\]}:;%-]/u;
 const NO_END = /[（［｛〈《「『【〔([{]/u;
@@ -84,9 +75,8 @@ const RUN = /[\p{Script=Latin}\p{N}'’]/u;
 // @hiaaryan: `loose` marks a piece the line may wrap around without a space.
 type Piece = WordProps & { loose?: boolean };
 
-// @hiaaryan: An unspaced phrase becomes one piece per character, each given its share of the
-// phrase's time. The drift is linear, so it crosses the pieces exactly as it crossed the
-// phrase. A held phrase stays whole: its glow and lift belong to the word, not a character.
+// @hiaaryan: An unspaced phrase becomes one piece per character. A held phrase stays whole for its
+// glow.
 function loosen(word: WordProps): Piece[] {
   if (!UNSPACED.test(word.text)) return [word];
   if (word.held) return [{ ...word, loose: true }];
@@ -126,18 +116,12 @@ function loosen(word: WordProps): Piece[] {
   });
 }
 
-// @hiaaryan: How long the drift takes to cross each piece. Not simply the piece's own time:
-// that runs to the next word's start, so a word before a breath crawled and a quick one
-// flashed, and the drift lurched from one speed to another all the way along the line. Each
-// piece is instead held near the line's own pace: the median time per letter, which the
-// breaths and the quick words do not move. The drift still starts on the word's first
-// moment; it may finish before the next word, or run on a little into it.
+// @hiaaryan: The drift's time per piece is held near the line's median per letter, not the piece's
+// own.
 const MIN_PACE_MS = 40;
 const MAX_PACE_MS = 130;
 
-// @hiaaryan: How far a piece may stray from that pace, either way. The same factor faster
-// as slower, so the band is centred on the pace the song itself has and nothing here speeds
-// the drift up or slows it down.
+// @hiaaryan: How far a piece may stray from that pace, the same factor faster as slower.
 const TOLERANCE = 1.25;
 
 // @hiaaryan: The least time any piece gets, so "I" and "a" are a drift and not a blink.
@@ -189,9 +173,8 @@ export const Words = React.memo(function Words({
   const pieces = useMemo(() => words.flatMap(loosen), [words]);
   const sweeps = useMemo(() => pace(pieces), [pieces]);
 
-  // @hiaaryan: Syllables of one word share a no-wrap box; otherwise the line could break
-  // between "Whoa-" and "oh". A box ends at a space, and on either side of a loose piece
-  // unless that would strand punctuation at the start or end of a line.
+  // @hiaaryan: Syllables of one word share a no-wrap box. A box ends at a space, and around a loose
+  // piece.
   const groups = useMemo(() => {
     const grouped: Piece[][] = [[]];
 
@@ -224,8 +207,7 @@ export const Words = React.memo(function Words({
       seen: [] as number[],
     }));
 
-    // @hiaaryan: Past this nothing in the line is still moving, so the loop can stop and
-    // not spin through an instrumental.
+    // @hiaaryan: Past this nothing in the line is moving, so the loop stops.
     const settled =
       Math.max(...pieces.map((piece) => piece.end)) +
       RELEASE_MS +
@@ -242,8 +224,8 @@ export const Words = React.memo(function Words({
         if (!word) break;
 
         const length = word.end - word.start;
-        // @hiaaryan: Linear within the piece; an ease-out ran the bright edge well ahead of
-        // the voice. What evens the drift out is the length it is given, not a curve.
+        // @hiaaryan: Linear within the piece: an ease-out ran the bright edge well ahead of the
+        // voice.
         put(
           cell.el,
           "--t",
@@ -298,9 +280,8 @@ export const Words = React.memo(function Words({
       cancelAnimationFrame(frame);
       unsubscribe();
 
-      // @hiaaryan: The glow and the lift are cleared so they ease out under the CSS transition
-      // that only applies once the line is no longer active. `--t` is left alone on purpose:
-      // the mask is fading to uniform anyway, and zeroing it would dim every sung word at once.
+      // @hiaaryan: Glow and lift are cleared to ease out. `--t` is left, or every sung word would
+      // dim at once.
       for (const cell of cells) {
         cell.el.style.removeProperty("--g");
         for (const letter of cell.letters) letter.style.removeProperty("--l");

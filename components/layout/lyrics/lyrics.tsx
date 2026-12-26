@@ -13,33 +13,23 @@ import {
 import { useClock } from "@/lib/clock";
 
 import { Line } from "./line";
-import { parseLRC, parseTimed } from "./parse";
 import type { ViewProps } from "./types";
 
-// @hiaaryan: The offset that puts `line` in the middle of `container`.
 const centred = (container: HTMLElement, line: HTMLElement) =>
   container.clientHeight / 2 - line.clientHeight / 2 - line.offsetTop;
 
-// @hiaaryan: Memoised because the player above re-renders every second for the seek bar, and
-// each pass through here rebuilt every line — a hitch once a second, in the middle of a word.
-export const View = memo(function View({
-  lyrics: lyricsInput,
-  lines,
-  onSeek,
-  big,
-}: ViewProps) {
+// @hiaaryan: Memoised: the player re-renders every second, and each pass rebuilt every line.
+export const View = memo(function View({ lyrics, onSeek, big }: ViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   const [isUserScrolling, setIsUserScrolling] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
-  // @hiaaryan: The one offset every line is moved by. It lives on the container as `--y` and
-  // never in state: a scroll changes it on every wheel event, and re-rendering every line
-  // for each of those is what dropped frames.
+  // @hiaaryan: On the container as `--y`, never in state: a render per wheel event dropped frames.
   const yOffset = useRef(0);
-  // @hiaaryan: How far a scroll may go, measured once per layout rather than per event:
-  // reading layout straight after writing a style makes the browser redo its styles there.
+  // @hiaaryan: Measured once per layout, not per event: reading layout after a style write redoes
+  // styles.
   const bounds = useRef<number[] | null>(null);
   // @hiaaryan: The first placement after the panel appears must not slide, so mid-song opens centred.
   const [placed, setPlaced] = useState(false);
@@ -48,13 +38,7 @@ export const View = memo(function View({
   const userScrollTimeoutRef = useRef<number | null>(null);
   const touchStartRef = useRef(0);
 
-  const lyrics = useMemo(
-    () => (lines ? parseTimed(lines) : parseLRC(lyricsInput)),
-    [lines, lyricsInput],
-  );
-
-  // @hiaaryan: Every moment the view has to re-render: a line taking over. Between two of
-  // these nothing React owns changes.
+  // @hiaaryan: Every moment the view has to re-render: a line taking over.
   const boundaries = useMemo(
     () => [...new Set(lyrics.map((line) => line.start))].sort((a, b) => a - b),
     [lyrics],
@@ -95,8 +79,8 @@ export const View = memo(function View({
     userScrollTimeoutRef.current = window.setTimeout(() => {
       setIsResetting(true);
 
-      // @hiaaryan: Into the same ref, since the outer one has fired: unmounting between
-      // these two leaves an untracked timer that wakes up to set state on a dead view.
+      // @hiaaryan: Into the same ref: unmounting between the two would leave a timer on a dead
+      // view.
       userScrollTimeoutRef.current = window.setTimeout(() => {
         setIsUserScrolling(false);
         setIsResetting(false);
@@ -146,8 +130,7 @@ export const View = memo(function View({
     return () => observer.disconnect();
   }, [recenter]);
 
-  // @hiaaryan: A wheel or a finger, the same way: take the list over, move it, and hand it
-  // back once it has been left alone. No state changes after the first event of a scroll.
+  // @hiaaryan: A wheel or a finger alike. No state changes after the first event of a scroll.
   const scrollBy = useCallback(
     (delta: number) => {
       const container = containerRef.current;

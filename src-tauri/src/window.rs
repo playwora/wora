@@ -1,13 +1,5 @@
-// @hiaaryan: The two things only the native window can answer, both macOS.
-//
-// Full screen: macOS starts animating a window in or out the moment it is asked, and only
-// then tells anyone, so the page cannot fade first. The ask itself is held here instead.
-// Every route in — the green button, the menu, the shortcut, the app's own call — ends at
-// one method on the window, `toggleFullScreen:`; that is replaced with one that tells the
-// page, and the page calls `toggle_fullscreen` once it has gone to black.
-//
-// Resizing: the webview hears when the size changes but not when the drag ends, and a hand
-// resting mid-drag changes nothing, so the page cannot tell "paused" from "let go".
+// @hiaaryan: What only the native window can answer, both macOS. `toggleFullScreen:` is replaced
+// so the page can go black first, and the page asks here whether a resize drag is still held.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;

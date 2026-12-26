@@ -11,18 +11,17 @@ const LEAD_MS = 1000;
 // @hiaaryan: Shortest intro worth a placeholder; below this it would only flash.
 const INTRO_MIN_MS = 1500;
 
-// @hiaaryan: A word is "held" when it lasts this long and is short for it. Both halves matter:
-// "everything" over a second is just a long word, while "name" over a second is a note.
+// @hiaaryan: Held is long and short for it: "everything" over a second is a long word, "name" a
+// note.
 export const HELD_MIN_MS = 1000;
 const HELD_MS_PER_LETTER = 150;
 
-// @hiaaryan: lrclib gives a word no end, so its end is the next word's start — which silently
-// includes any breath between them. The cap keeps a long rest from becoming a ten-second wipe.
+// @hiaaryan: lrclib gives a word no end, so it runs to the next word's start, capped so a rest is
+// no wipe.
 const MAX_WORD_MS = 5000;
 const MIN_WORD_MS = 60;
 
-// @hiaaryan: Letters and digits only. Cutting a bracket out of a line strands its punctuation
-// — "karma (karma), perfume" leaves " , " behind — and that must not count as a disagreement.
+// @hiaaryan: Letters and digits only: a cut bracket strands punctuation, which is no disagreement.
 const bare = (text: string) => text.replace(/[^\p{L}\p{N}]+/gu, "");
 
 interface Split {
@@ -33,9 +32,8 @@ interface Split {
   cuts: [number, number][];
 }
 
-// @hiaaryan: A bracket that opens the line captions it from above; the first one after that
-// captions it from below. Each is looked for on its own, so a line with both loses both —
-// it used to keep the second in the lyric, as "(ah)" trailing the line it echoes.
+// @hiaaryan: A bracket that opens the line captions it from above; the first one after that, from
+// below.
 function liftBrackets(raw: string): Split {
   const cuts: [number, number][] = [];
   let above: string | undefined;
@@ -72,9 +70,7 @@ function liftBrackets(raw: string): Split {
 const unbracket = (raw: string) =>
   raw.replace(BRACKET_MARKS, "").replace(/\s+/g, " ").trim();
 
-// @hiaaryan: Nothing left once the brackets are lifted means they were the lyric — "(Ooh)"
-// sung on a line of its own. That is a line like any other, shown without the brackets,
-// rather than a caption with no line to sit on.
+// @hiaaryan: Nothing left once the brackets are lifted means they were the lyric: shown as a line.
 function splitBracket(raw: string): Split {
   const split = liftBrackets(raw);
 
@@ -129,12 +125,8 @@ export function parseLRC(lrc: string): LyricProps[] {
   return withIntro(parsed);
 }
 
-// @hiaaryan: Nothing says when a line's last word stops. Lyricsfiles leave word ends out, and
-// the line's own `end_ms` is not a measurement: uploads either stamp it a beat after the last
-// word starts (so held endings never glowed) or copy the next line's start into it (so the
-// next line got no time to arrive). What is known is the gap to the next line's first word,
-// so the ending is placed inside it: the singer is taken to hold for most of the gap and
-// breathe for the rest.
+// @hiaaryan: Nothing says when a line's last word stops, so it is held for most of the gap to the
+// next.
 const SUNG_SHARE = 0.6;
 
 // @hiaaryan: Kept clear before the next line's first word, so it has taken the centre by then.
@@ -157,8 +149,8 @@ type Placed = Pick<LyricProps, "aboveWords" | "belowWords"> & {
   words: WordProps[];
 };
 
-// @hiaaryan: Closes off one run of words — the line's, or a caption's. `undefined` whenever
-// they do not spell `text`, because words that do not would animate text that is not there.
+// @hiaaryan: `undefined` when the words do not spell `text`: they would animate text that is not
+// there.
 function spelled(run: WordProps[], text = ""): WordProps[] | undefined {
   const last = run.at(-1);
 
@@ -175,10 +167,8 @@ function spelled(run: WordProps[], text = ""): WordProps[] | undefined {
   return run;
 }
 
-// @hiaaryan: Lines up a line's timed words against the text the view will actually show: the
-// line itself, and each caption lifted out of it. `undefined` — the line then falls back to
-// plain line-level — when the words do not spell the line.
-// @hiaaryan: `next` is when the following line's first word starts, if there is one.
+// @hiaaryan: Lines a line's timed words up against the line and each caption. `next` is the next
+// start.
 function placeWords(
   line: TimedLine,
   raw: string,
@@ -188,8 +178,8 @@ function placeWords(
   const source = line.words;
   if (!source || split.text === "") return undefined;
 
-  // @hiaaryan: Brackets in the line and none of them cut out: the line was nothing but
-  // brackets, so its words still carry them — "(Ooh", "ooh)" — and the view must not.
+  // @hiaaryan: A line that was nothing but brackets: its words still carry them, and the view must
+  // not.
   const unwrapped = split.cuts.length === 0 && BRACKET.test(raw);
 
   const words: WordProps[] = [];
@@ -207,8 +197,8 @@ function placeWords(
 
     cursor = at + written.length;
 
-    // @hiaaryan: A word inside a bracket belongs to that caption, and is only the part of it
-    // between the marks: "(ah)," is "ah". The first cut is the caption above when there is one.
+    // @hiaaryan: A word inside a bracket belongs to that caption, without the marks: "(ah)," is
+    // "ah".
     const until = cursor;
     const cut = split.cuts.find(([from, to]) => at < to && until > from);
     const text = cut
@@ -254,8 +244,7 @@ function placeWords(
 export function parseTimed(lines: TimedLine[]): LyricProps[] {
   const parsed: LyricProps[] = [];
 
-  // @hiaaryan: When the previous line's last word stops. Only one line is ever active, so the
-  // next one may not take over before this, lead or no lead.
+  // @hiaaryan: When the previous line's last word stops: the next may not take over before this.
   let busyUntil = 0;
 
   lines.forEach((line, index) => {
@@ -270,16 +259,15 @@ export function parseTimed(lines: TimedLine[]): LyricProps[] {
       after && (after.words?.[0]?.start ?? after.start),
     );
 
-    // @hiaaryan: Everything sung on the line, captions included: an echo in brackets is as
-    // much a part of it as the words it follows.
+    // @hiaaryan: Everything sung on the line, captions included.
     const sung = [
       placed?.aboveWords,
       placed?.words,
       placed?.belowWords,
     ].flatMap((run) => run ?? []);
 
-    // @hiaaryan: Waiting is capped at the line's own first word. Where two lines genuinely
-    // overlap, the newer one wins rather than arriving with its opening words already sung.
+    // @hiaaryan: Waiting is capped at the line's own first word, so an overlapping line does not
+    // arrive sung.
     const opens = sung.length
       ? Math.min(...sung.map((word) => word.start))
       : line.start;
@@ -296,7 +284,6 @@ export function parseTimed(lines: TimedLine[]): LyricProps[] {
   return withIntro(parsed);
 }
 
-// @hiaaryan: Plain lyrics carry no timing, so a line is its text, its captions and its order.
 export function parsePlain(text: string): LyricProps[] {
   return text
     .trim()

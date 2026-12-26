@@ -23,17 +23,19 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // @hiaaryan: The splash is its own undecorated window, so it gets no title bar.
-  const splash = usePathname() === "/splash";
+  // @hiaaryan: The splash and the visuals are windows of their own: no title bar, nothing to veil.
+  const path = usePathname();
+  const splash = path === "/splash";
+  const bare = splash || path === "/visuals";
 
   return (
     <html lang="en" className="dark relative">
       <body
         className={`${mavenPro.variable} ${jetBrainsMono.variable} ${splash ? "bg-transparent" : "bg-background"} overflow-hidden antialiased select-none`}
       >
-        {splash ? null : <TitleBar />}
+        {bare ? null : <TitleBar />}
         {children}
-        {splash ? null : <Veil />}
+        {bare ? null : <Veil />}
       </body>
     </html>
   );

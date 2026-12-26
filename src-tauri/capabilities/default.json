@@ -6,7 +6,11 @@
   "permissions": [
     "core:default",
     "core:window:allow-set-fullscreen",
+    "core:window:allow-set-focus",
+    "core:webview:allow-create-webview-window",
     "fs:default",
+    "fs:allow-watch",
+    "fs:allow-unwatch",
     {
       "identifier": "fs:scope",
       "allow": [{ "path": "**/*" }]

@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "visuals",
+  "description": "The visuals window only draws the sound: it may be moved by its top edge and hear when the track changes.",
+  "windows": ["visuals"],
+  "permissions": [
+    "core:window:allow-start-dragging",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

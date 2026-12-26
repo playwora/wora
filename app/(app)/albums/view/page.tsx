@@ -45,7 +45,7 @@ function AlbumDetail() {
   );
 
   const total = songs.reduce((sum, song) => sum + (song.duration ?? 0), 0);
-  // @hiaaryan: Uniform per album — none of the library mixes formats within one.
+  // @hiaaryan: Uniform per album: none of the library mixes formats within one.
   const format = songs[0]?.path?.split(".").pop()?.toUpperCase();
 
   return (

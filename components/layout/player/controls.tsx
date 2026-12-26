@@ -14,8 +14,6 @@ import { commands } from "@/bindings";
 import { Slider, sliderValue } from "@/components/ui/slider";
 import { cn, convertTime } from "@/lib/utils";
 
-// @hiaaryan: The transport buttons, shared by the pill and the full-screen player. Spacing
-// is the caller's: the pill packs them together, full screen spreads them under the art.
 export function Buttons({
   playing,
   big,
@@ -43,9 +41,8 @@ export function Buttons({
         onClick={() => void commands.previous()}
       />
       <HugeiconsIcon
-        // @hiaaryan: Keyed so the swap mounts a fresh svg. Without it React rewrites the
-        // pause bar's path into the triangle in place, and WebKit repaints only the new
-        // shape's box, leaving the old bar's edge on screen.
+        // @hiaaryan: Keyed to mount a fresh svg: WebKit repaints only the new path's box, leaving
+        // the old edge.
         key={playing ? "pause" : "play"}
         icon={playing ? PauseIcon : PlayIcon}
         onClick={() => {
@@ -64,19 +61,21 @@ export function Buttons({
   );
 }
 
-// @hiaaryan: Where you are in the track. A fragment, so each caller lays the two rows out
-// itself: the pill stacks them under its buttons, full screen puts the bar first.
+// @hiaaryan: A fragment, so each caller lays the two rows out itself.
 export function Scrubber({
   position,
   duration,
   setPosition,
   onScrub,
+  onPreview,
 }: {
   position: number;
   duration: number | null | undefined;
   setPosition: (seconds: number) => void;
   // @hiaaryan: True while the handle is held, so the position poll stands down.
   onScrub: (active: boolean) => void;
+  // @hiaaryan: The second under the pointer, null once it leaves.
+  onPreview?: (seconds: number | null) => void;
 }) {
   return (
     <>
@@ -92,6 +91,7 @@ export function Scrubber({
         max={Math.max(duration ?? 0, 1)}
         step={1}
         className="w-full"
+        onPreview={onPreview}
         onValueChange={(v) => {
           onScrub(true);
           setPosition(sliderValue(v));

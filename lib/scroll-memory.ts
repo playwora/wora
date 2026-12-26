@@ -15,10 +15,7 @@ export function useScrollMemory() {
     const element = viewport.current;
     if (!element) return;
 
-    // @hiaaryan: Keyed on the pathname alone, which is exactly what re-runs this effect.
-    // Including the query would read as per-album memory while never restoring one, since
-    // a query-only navigation never re-runs it. Per-album needs `useSearchParams`, and that
-    // needs a Suspense boundary around the layout.
+    // @hiaaryan: Pathname only: per-album memory needs `useSearchParams` and a Suspense boundary.
     const target = positions.get(pathname) ?? 0;
 
     // @hiaaryan: Rows arrive after mount, so the page is too short and the browser clamps. Retry as it grows.

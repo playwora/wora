@@ -1,7 +1,4 @@
-import type { TimedLine } from "@/lib/lyrics";
-
-// @hiaaryan: One timed unit of a line. Usually a word, sometimes a syllable of one — lrclib
-// splits "Whoa-oh" in two — so `space` is what says where a word actually ends.
+// @hiaaryan: Usually a word, sometimes a syllable: `space` says where a word actually ends.
 export interface WordProps {
   text: string;
   // @hiaaryan: Real times in ms. The line's own `start` is pulled early; these are not.
@@ -15,8 +12,8 @@ export interface WordProps {
 export interface LyricProps {
   id: string;
   text: string;
-  // @hiaaryan: Bracketed asides lifted out of the line: one that opened it, and one from
-  // anywhere after. A line can carry both — "(Ah) make my heart race (ah)".
+  // @hiaaryan: Bracketed asides lifted out of the line: one that opened it, and one from anywhere
+  // after.
   above?: string;
   below?: string;
   start: number;
@@ -28,9 +25,7 @@ export interface LyricProps {
 }
 
 export interface ViewProps {
-  lyrics: string;
-  // @hiaaryan: Word-synced lines. When present they are the lyrics, and `lyrics` is unused.
-  lines?: TimedLine[];
+  lyrics: LyricProps[];
   onSeek?: (timeInSeconds: number) => void;
   // @hiaaryan: The full-screen player's size.
   big?: boolean;

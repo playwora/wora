@@ -4,8 +4,9 @@ import {
   Loading03Icon,
   WaveTriangleIcon,
 } from "@hugeicons-pro/core-bulk-rounded";
+import hotkeys from "hotkeys-js";
 import { useRouter } from "next/navigation";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import {
   CommandDialog,
@@ -23,8 +24,7 @@ import { useLoad } from "@/lib/load";
 import { playFrom } from "@/lib/playback";
 import { cn } from "@/lib/utils";
 
-// @hiaaryan: Module scope rather than a provider: the palette is mounted once for the whole
-// app, and the sidebar and the homepage field both need to reach it from different branches.
+// @hiaaryan: Module scope: the sidebar and the shortcut reach the palette from outside its branch.
 let open = false;
 const listeners = new Set<() => void>();
 
@@ -39,40 +39,27 @@ export function openSearch() {
   setOpen(true);
 }
 
-function useSearchOpen() {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => open,
-    () => false,
-  );
-}
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
 
-// @hiaaryan: The search a result set belongs to, so a result set can be told apart from one
-// that is still being fetched for a newer search.
+// @hiaaryan: The search a result set belongs to, to tell it from one still being fetched.
 type Loaded = LibraryMatches & { key: string };
 
-// @hiaaryan: Hoisted, so no match is the same object every render.
 const NONE: Loaded = { key: "", albums: [], songs: [] };
 
-// @hiaaryan: Enough to choose from, and the ceiling on what one search costs.
 const LIMIT = 6;
 
-// @hiaaryan: Long enough that a typed word is one query rather than one per letter.
 const DEBOUNCE_MS = 250;
 
-// @hiaaryan: Narrowing only. Both halves are fetched either way, so switching is instant and
-// costs no query — the filter decides what is shown, not what is asked for.
+// @hiaaryan: Narrowing only: both halves are fetched either way, so switching costs no query.
 const FILTERS = [
   { value: "all", label: "All" },
   { value: "albums", label: "Albums" },
   { value: "songs", label: "Songs" },
 ];
 
-// @hiaaryan: The library palette. Mounted once in the app shell; opened with `openSearch`.
-// @hiaaryan: One row for both kinds of match: the art, then a name over who made it.
 function Match({
   cover,
   name,
@@ -95,15 +82,30 @@ function Match({
 
 export function Search() {
   const router = useRouter();
-  const isOpen = useSearchOpen();
+  const isOpen = useSyncExternalStore(
+    subscribe,
+    () => open,
+    () => false,
+  );
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
+
+  // @hiaaryan: Prevented, so a web view with a find bar of its own does not open that as well.
+  useEffect(() => {
+    const summon = (event: KeyboardEvent) => {
+      event.preventDefault();
+      openSearch();
+    };
+
+    hotkeys("ctrl+f,command+f", summon);
+
+    return () => hotkeys.unbind("ctrl+f,command+f", summon);
+  }, []);
 
   const typed = query.trim();
   const search = useDebounced(typed, DEBOUNCE_MS);
 
-  // @hiaaryan: Matched in SQLite and capped there. Nothing is read until something is typed,
-  // so opening the palette costs no query and the library is never held in the page.
+  // @hiaaryan: Nothing is read until something is typed, so opening the palette costs no query.
   const results =
     useLoad<Loaded>(search, async () => {
       if (!search) return NONE;
@@ -111,9 +113,8 @@ export function Search() {
       return { key: search, ...(await searchLibrary(search, LIMIT)) };
     }) ?? NONE;
 
-  // @hiaaryan: Either the debounce is still holding what was typed, or the query for it has not
-  // come back. Carrying the key on the results is what makes the second half knowable — the page
-  // holds the previous search's rows until the new ones land, and they look identical otherwise.
+  // @hiaaryan: The debounce still holds what was typed, or its query is out: the key tells the
+  // second.
   const searching = !!typed && (typed !== search || results.key !== search);
 
   const albums = filter === "songs" ? [] : results.albums;
@@ -127,7 +128,6 @@ export function Search() {
       expanded={!!typed}
       onOpenChange={(next) => {
         setOpen(next);
-        // @hiaaryan: Reopening starts clean rather than on the last search's results.
         if (!next) {
           setQuery("");
           setFilter("all");
@@ -140,15 +140,9 @@ export function Search() {
         placeholder="Search your library"
       />
 
-      {/* @hiaaryan: Always mounted, so the popup's height never changes and nothing has to
-          animate a box. Only opacity and blur move; the stack's transform does the travelling.
-          Same 300ms as the slide, so the card and the field settle on the same beat.
-
-          On the card itself, never on a wrapper around it: an *ancestor* below full opacity
-          isolates its subtree, leaving the card's own `backdrop-filter` nothing of the page to
-          sample until the fade ends. An element's own opacity does not do that to itself. */}
+      {/* @hiaaryan: Always mounted, so the popup keeps its height. Faded here: a faded ancestor
+          breaks the blur. */}
       <CommandList
-        beam={searching}
         header={
           <CommandTabs value={filter} onChange={setFilter} options={FILTERS} />
         }
@@ -159,8 +153,6 @@ export function Search() {
             : "pointer-events-none opacity-0 blur-md",
         )}
       >
-        {/* @hiaaryan: The lyrics card's two states, word for word in shape: a spinner while it
-            looks, the same flat notice when it finds nothing. */}
         {searching ? (
           <Notice icon={{ name: Loading03Icon, className: "animate-spin" }}>
             We are searching your library for matches.
@@ -200,7 +192,6 @@ export function Search() {
                 value={`song-${song.id}`}
                 onSelect={() => {
                   setOpen(false);
-                  // @hiaaryan: Queues the rest of the matches; the library is not loaded to queue past them.
                   void playFrom(songs, index);
                 }}
               >

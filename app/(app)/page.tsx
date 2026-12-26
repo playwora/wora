@@ -11,7 +11,7 @@ import { db } from "@/lib/db/proxy";
 import { getLibraryFolder } from "@/lib/db/queries";
 import { log } from "@/lib/logger";
 import { wholePercent } from "@/lib/progress";
-import { scan } from "@/lib/scan";
+import { follow } from "@/lib/scan";
 
 // @hiaaryan: `exists` is not in `fs:default`; `readDir` is, and failing means it is gone.
 async function reachable(folder: string) {
@@ -26,7 +26,6 @@ async function reachable(folder: string) {
 // @hiaaryan: Module scope, so React's dev double-invoke cannot start two rescans.
 let booted = false;
 
-// @hiaaryan: Boots the app behind the splash, then routes and reveals the window.
 export default function Home() {
   const router = useRouter();
 
@@ -44,13 +43,12 @@ export default function Home() {
 
         const folder = await getLibraryFolder();
         if (folder !== null && (await reachable(folder))) {
-          // @hiaaryan: Decided before the scan: a library that exists is a library, even if
-          // rescanning it throws. Otherwise one bad file sends you back to first-run setup.
+          // @hiaaryan: Decided before the scan, or one bad file sends an existing library back to
+          // first-run setup.
           destination = "/albums";
 
-          // @hiaaryan: Rescanned every launch: `scan` clears both tables, so files
-          // added since last time appear and deleted ones stop being listed.
-          await scan(
+          // @hiaaryan: Caught up with what changed while shut, then watched until the app quits.
+          await follow(
             folder,
             wholePercent((whole) => void emit("scan-progress", whole)),
           );

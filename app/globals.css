@@ -32,16 +32,14 @@ body {
   * {
     @apply border-foreground outline-foreground/50;
   }
-  /* @hiaaryan: No background here: the layout picks it, since an opaque body propagates to
-     the canvas and would square off the undecorated splash window's corners. */
+  /* @hiaaryan: No background here: an opaque body squares off the undecorated splash window's
+     corners. */
   body {
     @apply text-foreground;
   }
 }
 
-/* @hiaaryan: Word-synced lyrics. How dim an unsung word is, as a share of the line's own
-   colour. Registered so it can transition: an inactive line holds 1 (the mask does nothing),
-   an active one eases to 0.4 alongside its opacity, and nothing cuts in. */
+/* @hiaaryan: How dim an unsung word is. Registered so it can transition with the line's opacity. */
 @property --lyric-rest {
   syntax: "<number>";
   inherits: true;
@@ -56,18 +54,14 @@ body {
   --lyric-rest: 0.4;
 }
 
-/* @hiaaryan: Syllables of one word. Atomic inlines may break between each other, so the
-   word, not the syllable, is what refuses to wrap. */
+/* @hiaaryan: Atomic inlines may break between each other, so the word, not the syllable, refuses to
+   wrap. */
 .lyric-word {
   display: inline-block;
   white-space: nowrap;
 }
 
-/* @hiaaryan: The drift. `--t` is the word's progress, 0 to 1, written per frame by `Words`.
-   The lit edge travels from one feather-width before the word to its far side, so 0 is fully
-   unsung and 1 fully sung with no special cases. The padding, cancelled by the margin, gives
-   the mask room: a mask clips to the box, and glyphs overhang theirs. `--sweep` is the way
-   the edge travels: with the text, so right to left in a line that reads that way. */
+/* @hiaaryan: `--t` (0 to 1, per frame from `Words`) moves the lit edge along `--sweep`. */
 .lyric-ink {
   --sweep: 90deg;
   --edge: 0.5em;
@@ -88,15 +82,13 @@ body {
   );
 }
 
-/* @hiaaryan: Keyed on the line's own `dir` attribute. `:dir(rtl)` was tried first and the
-   sweep stayed left to right in the app. */
+/* @hiaaryan: Keyed on `dir`: with `:dir(rtl)` the sweep stayed left to right in the app. */
 [dir="rtl"] .lyric-ink {
   --sweep: 270deg;
 }
 
-/* @hiaaryan: A held note. The glow is a blurred copy of the word behind it rather than a
-   shadow on it: a shadow would sit inside the mask above and be wiped along with the text.
-   `isolation` keeps the negative z-index behind this word only, not behind the card. */
+/* @hiaaryan: The glow is a blurred copy behind the word: the mask would wipe a shadow with the
+   text. */
 .lyric-held {
   position: relative;
   display: inline-block;
@@ -123,16 +115,8 @@ body {
   transition: transform 900ms cubic-bezier(0.33, 1, 0.68, 1);
 }
 
-/* @hiaaryan: While the line is active these are written every frame, and a transition on a
-   value that changes every frame only makes it lag. The transitions above are for the moment
-   the line stops being active mid-note — which is how every line-final held note ends — so
-   they use the same ease-out as the release `Words` computes.
-
-   `will-change` is what makes the motion smooth, not an optimisation. Text painted in place
-   snaps to whole device pixels, so a 1.5px lift moves in three visible steps; on its own layer
-   the compositor moves the finished pixels by any fraction. The glow is the same story: without
-   a layer, every frame of its fade re-runs the blur. Scoped to the active line so only the
-   letters that can move are promoted. */
+/* @hiaaryan: Written every frame while active; the transitions above are for a line ending
+   mid-note. */
 .lyric-text.active .lyric-held::before {
   transition: none;
   will-change: opacity;
@@ -143,10 +127,7 @@ body {
   will-change: transform;
 }
 
-/* @hiaaryan: Named properties, not `all`. Everything this is on animates colour, opacity, a
-   transform or a width; watching the rest means a layout change anywhere — a height, a margin,
-   a percentage translate resolving against a new size — silently becomes a 500ms animation that
-   races whatever is actually driving it. */
+/* @hiaaryan: Named properties, not `all`, which turns any layout change into a 500ms animation. */
 .wora-ts {
   @apply transition-[background-color,border-color,box-shadow,color,filter,opacity,scale,transform,width] duration-500 ease-[cubic-bezier(0.65,0,0.35,1)];
 }

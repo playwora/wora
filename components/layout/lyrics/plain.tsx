@@ -8,7 +8,6 @@ import { cn } from "@/lib/utils";
 import { BIG_TEXT, CAPTION } from "./line";
 import { parsePlain } from "./parse";
 
-// @hiaaryan: Unsynced lyrics: same type as the synced view, but nothing is active, so no follow.
 export function PlainView({ lyrics, big }: { lyrics: string; big?: boolean }) {
   const lines = useMemo(() => parsePlain(lyrics), [lyrics]);
 

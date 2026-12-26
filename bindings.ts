@@ -6,7 +6,8 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
-	read: (paths: string[], options?: InvokeOptions) => typedError<TrackMetadata_Serialize[], string>(__TAURI_INVOKE("read", { paths }, options)),
+	walk: (folder: string, options?: InvokeOptions) => __TAURI_INVOKE<Found[]>("walk", { folder }, options),
+	read: (paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<TrackMetadata_Serialize[]>("read", { paths }, options),
 	play: (options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("play", undefined, options)),
 	pause: (options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("pause", undefined, options)),
 	metadata: (path: string, options?: InvokeOptions) => typedError<TrackMetadata_Serialize, string>(__TAURI_INVOKE("metadata", { path }, options)),
@@ -22,6 +23,9 @@ export const commands = {
 	resizing: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("resizing", undefined, options),
 	fullscreen: (options?: InvokeOptions) => __TAURI_INVOKE<void>("fullscreen", undefined, options),
 	awake: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("awake", { on }, options),
+	outputs: (options?: InvokeOptions) => __TAURI_INVOKE<Output[]>("outputs", undefined, options),
+	output: (device: string | null, exclusive: boolean, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("output", { device, exclusive }, options)),
+	scope: (end: number | null, options?: InvokeOptions) => __TAURI_INVOKE<unknown>("scope", { end }, options),
 };
 
 /** Built-in Tauri events */
@@ -76,12 +80,22 @@ export type FileTags = {
 	hi_res: boolean,
 };
 
+export type Found = {
+	path: string,
+	stamp: number | null,
+};
+
 export type MusicTags = {
 	title: string,
 	artist: string,
 	album: AlbumTags,
 	track: number,
 	disc: number,
+};
+
+export type Output = {
+	id: string,
+	name: string,
 };
 
 export type QueueSnapshot = {

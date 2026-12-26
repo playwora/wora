@@ -4,21 +4,18 @@ const isProd = process.env.NODE_ENV === "production";
 
 const internalHost = process.env.TAURI_DEV_HOST || "localhost";
 
-/** @type {import('next').NextConfig} */
 const nextConfig: NextConfig = {
-  // Ensure Next.js uses SSG instead of SSR
-  // https://nextjs.org/docs/pages/building-your-application/deploying/static-exports
+  // @hiaaryan: Static export, not SSR: Tauri loads the files itself and there is no server.
   output: "export",
   distDir: "./out",
-  // Note: This feature is required to use the Next.js Image component in SSG mode.
-  // See https://nextjs.org/docs/messages/export-image-api for different workarounds.
+  // @hiaaryan: The Image component has no optimiser to call in a static export.
   images: {
     unoptimized: true,
   },
-  // Configure assetPrefix or else the server won't properly resolve your assets.
+  // @hiaaryan: Without assetPrefix the dev server won't properly resolve assets.
   assetPrefix: isProd ? undefined : `http://${internalHost}:3000`,
   experimental: {
-    // Prod bundle measured byte-identical, but dev doesn't tree-shake the icon barrel.
+    // @hiaaryan: Prod bundle measured byte-identical, but dev doesn't tree-shake the icon barrel.
     optimizePackageImports: [
       "@hugeicons-pro/core-solid-rounded",
       "@hugeicons-pro/core-bulk-rounded",

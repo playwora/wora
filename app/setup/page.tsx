@@ -12,14 +12,14 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Logo } from "@/components/ui/logo";
+import { Mark } from "@/components/ui/mark";
 import { Progress } from "@/components/ui/progress";
 import Threads from "@/components/ui/threads";
 import { setLibraryFolder } from "@/lib/db/queries";
 import { log } from "@/lib/logger";
 import { BLUR_SWAP } from "@/lib/motion";
 import { wholePercent } from "@/lib/progress";
-import { scan } from "@/lib/scan";
+import { follow } from "@/lib/scan";
 import { cn } from "@/lib/utils";
 
 // @hiaaryan: Read once, out here: a render has to give the same answer every time it runs.
@@ -34,7 +34,7 @@ export default function Page() {
     <div className="relative h-dvh">
       <div className="flex h-full items-center">
         <div className="flex h-full min-w-[15%] items-center gap-4 px-8 text-3xl leading-0 font-medium">
-          <Logo width={42} height={50} />
+          <Mark className="w-10.5" />
           Wora
         </div>
         <div className="relative h-full w-full mask-x-from-80%">
@@ -62,7 +62,7 @@ export default function Page() {
               setProgress(0);
 
               try {
-                await scan(folder as string, wholePercent(setProgress));
+                await follow(folder as string, wholePercent(setProgress));
                 // @hiaaryan: Saved only after a scan succeeds, so a failed one is not remembered.
                 await setLibraryFolder(folder as string);
                 router.replace("/albums");
@@ -116,7 +116,7 @@ export default function Page() {
         )}
       </AnimatePresence>
       <div className="absolute right-8 bottom-6 flex items-center gap-2">
-        <Logo width={18} height={18} />
+        <Mark className="w-4.5" />
         <span className="text-xs opacity-50">Wora. Copyright {YEAR}.</span>
       </div>
     </div>

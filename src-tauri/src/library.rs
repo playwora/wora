@@ -13,11 +13,76 @@ use std::{
     collections::hash_map::DefaultHasher,
     fs,
     hash::{Hash, Hasher},
+    path::PathBuf,
     thread,
+    time::UNIX_EPOCH,
 };
 use tauri::{AppHandle, Manager};
 
 use crate::logged;
+
+// @hiaaryan: The kinds of file wora plays, told by extension.
+const AUDIO: [&str; 6] = ["mp3", "wav", "ogg", "flac", "aac", "m4a"];
+
+// @hiaaryan: An audio file and when it last changed, in milliseconds. A scan compares the
+// stamp with the one it kept, and reads the file again only when the two differ.
+#[derive(Debug, Serialize, Type)]
+pub struct Found {
+    pub path: String,
+    pub stamp: f64,
+}
+
+// @hiaaryan: Every audio file under `folder`. A directory that cannot be read is passed
+// over, so a folder that is gone comes back as no files at all.
+pub(crate) fn walk(folder: PathBuf) -> Vec<Found> {
+    let mut found = Vec::new();
+    let mut pending = vec![folder];
+
+    while let Some(directory) = pending.pop() {
+        for entry in fs::read_dir(directory).into_iter().flatten().flatten() {
+            let path = entry.path();
+
+            // @hiaaryan: Hidden names are the system's own: `.DS_Store`, and the `._` twin
+            // macOS leaves beside each file on a drive that is not its own.
+            if entry.file_name().as_encoded_bytes().starts_with(b".") {
+                continue;
+            }
+
+            // @hiaaryan: Asked of the entry, which does not follow links: a link back to a
+            // parent folder would otherwise be walked without end.
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                pending.push(path);
+                continue;
+            }
+
+            let audio = path
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| {
+                    AUDIO
+                        .iter()
+                        .any(|kind| extension.eq_ignore_ascii_case(kind))
+                });
+            if !audio {
+                continue;
+            }
+
+            let changed = fs::metadata(&path)
+                .and_then(|details| details.modified())
+                .ok()
+                .and_then(|time| time.duration_since(UNIX_EPOCH).ok());
+
+            if let (Some(changed), Ok(path)) = (changed, path.into_os_string().into_string()) {
+                found.push(Found {
+                    path,
+                    stamp: changed.as_millis() as f64,
+                });
+            }
+        }
+    }
+
+    found
+}
 
 #[derive(Debug, Serialize, Type)]
 pub struct AlbumTags {

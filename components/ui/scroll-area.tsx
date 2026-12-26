@@ -15,7 +15,7 @@ type ScrollAreaProps = React.ComponentPropsWithoutRef<
   viewportRef?: React.Ref<HTMLDivElement>;
   // @hiaaryan: Defaults suit the page shell; panels override the padding.
   viewportClassName?: string;
-  // @hiaaryan: Panels scroll without one — the card's own edge fade is the affordance.
+  // @hiaaryan: Panels scroll without one: the card's own edge fade is the affordance.
   scrollbar?: boolean;
 };
 

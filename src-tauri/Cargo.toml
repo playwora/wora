@@ -8,8 +8,6 @@ repository = ""
 edition = "2021"
 rust-version = "1.89"
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
 [lib]
 name = "app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
@@ -25,7 +23,7 @@ tauri = { version = "2.13.1", features = [
   "macos-private-api",
 ] }
 tauri-plugin-log = "2"
-tauri-plugin-fs = "2"
+tauri-plugin-fs = { version = "2", features = ["watch"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-sql = { version = "2", features = ["sqlite"] }
 lofty = "0.26.0"
@@ -53,8 +51,18 @@ keepawake = "0.6.1"
 # @hiaaryan: For the two questions in `window.rs` only AppKit can answer; already in the tree via tao.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+# @hiaaryan: For `hog.rs`: the one CoreAudio property that makes a device ours alone. Both are
+# already in the tree via cpal.
+objc2-core-audio = { version = "0.3", default-features = false, features = [
+  "std",
+  "AudioHardware",
+] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = [
+  "std",
+  "CFString",
+] }
 
-# Unoptimised image decoding is unusable: 5.1s for one 3000x3000 cover in a stock debug build.
+# @hiaaryan: Unoptimised image decoding is unusable: 5.1s for one 3000x3000 cover in debug.
 [profile.dev.package.image]
 opt-level = 3
 
@@ -64,9 +72,7 @@ opt-level = 3
 [profile.dev.package.png]
 opt-level = 3
 
-# @hiaaryan: Host-only (proc macros and build scripts), and nothing to do with speed. Release
-# strips these dylibs down to ~24k symbols, which lands sqlx-macros' LINKEDIT string pool on a
-# 4-byte offset; macOS 27's dyld requires 8 and refuses to load it, so `sqlx` cannot compile.
-# Keeping debug symbols shifts the table back into alignment. Drop this once the toolchain pads.
+# @hiaaryan: Host-only, nothing to do with speed. Stripped, sqlx-macros' LINKEDIT string pool
+# lands on a 4-byte offset that macOS 27's dyld refuses to load. Drop once the toolchain pads.
 [profile.release.build-override]
 debug = true

@@ -1,131 +1,23 @@
-import { readDir } from "@tauri-apps/plugin-fs";
+import { emit } from "@tauri-apps/api/event";
+import { watchImmediate } from "@tauri-apps/plugin-fs";
+import { inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 
-import { commands } from "@/bindings";
+import { commands, type TrackMetadata_Serialize as Track } from "@/bindings";
 
 import { db } from "./db/proxy";
 import { albums, songs } from "./db/schema";
+import { log } from "./logger";
 
-// @hiaaryan: A set, not an array: this is asked once per file in the library.
-const AUDIO_EXTENSIONS = new Set(["mp3", "wav", "ogg", "flac", "aac", "m4a"]);
+// @hiaaryan: Small enough that progress moves and one statement stays under SQLite's bound-value
+// limit.
+const BATCH = 64;
 
-const hasAudioExtension = (name: string): boolean => {
-  const dot = name.lastIndexOf(".");
-  return dot > 0 && AUDIO_EXTENSIONS.has(name.slice(dot + 1).toLowerCase());
-};
+// @hiaaryan: The folder must sit still this long, so an album being copied in is read once.
+const QUIET = 2000;
 
-export async function scan(
-  dirPath: string,
-  onProgress?: (progress: number) => void,
-): Promise<void> {
-  const files: string[] = [];
+type Album = { name: string | null; artist: string | null };
 
-  const traverse = async (path: string): Promise<void> => {
-    const entries = await readDir(path);
-    await Promise.all(
-      entries.map(async (entry) => {
-        const fullPath = `${path}/${entry.name}`;
-        if (entry.isDirectory) return traverse(fullPath);
-        if (hasAudioExtension(entry.name)) {
-          files.push(fullPath);
-          onProgress?.(Math.min(20, (files.length / 1000) * 20));
-        }
-      }),
-    );
-  };
-
-  await traverse(dirPath);
-
-  onProgress?.(20);
-
-  if (files.length === 0) {
-    onProgress?.(100);
-    return;
-  }
-
-  onProgress?.(35);
-
-  const metadata = await commands.read(files);
-
-  onProgress?.(60);
-
-  if (metadata.status === "ok") {
-    await db.delete(songs);
-    await db.delete(albums);
-    onProgress?.(80);
-
-    // @hiaaryan: Resolved in memory; per-track upserts meant thousands of round trips.
-    const albumKey = (name: string, artist: string) => `${name}\u0000${artist}`;
-    const uniqueAlbums = new Map<
-      string,
-      {
-        name: string;
-        artist: string;
-        year: number | null;
-        cover: string | null;
-      }
-    >();
-
-    for (const song of metadata.data) {
-      const { tags } = song;
-      if (!tags) continue;
-      const key = albumKey(tags.album.name, tags.album.artist);
-      if (!uniqueAlbums.has(key)) {
-        uniqueAlbums.set(key, {
-          name: tags.album.name,
-          artist: tags.album.artist,
-          year: tags.album.year || null,
-          cover: song.cover ?? null,
-        });
-      }
-    }
-
-    const albumIds = new Map<string, number>();
-    for (const batch of chunk([...uniqueAlbums.values()], CHUNK_SIZE)) {
-      const inserted = await db
-        .insert(albums)
-        .values(batch)
-        .returning({ id: albums.id, name: albums.name, artist: albums.artist });
-
-      for (const row of inserted) {
-        albumIds.set(albumKey(row.name ?? "", row.artist ?? ""), row.id);
-      }
-    }
-
-    onProgress?.(90);
-
-    const rows = metadata.data.flatMap((song) => {
-      const { tags, file } = song;
-      if (!tags) return [];
-
-      const album = albumIds.get(albumKey(tags.album.name, tags.album.artist));
-      if (album === undefined) return [];
-
-      return [
-        {
-          name: tags.title,
-          artist: tags.artist,
-          duration: file.duration,
-          track: tags.track || null,
-          disc: tags.disc || null,
-          path: file.path,
-          album,
-        },
-      ];
-    });
-
-    for (const batch of chunk(rows, CHUNK_SIZE)) {
-      await db.insert(songs).values(batch);
-    }
-
-    onProgress?.(100);
-  } else {
-    console.error(metadata.error);
-    onProgress?.(100);
-  }
-}
-
-// @hiaaryan: Keeps each statement well under SQLite's bound-parameter limit.
-const CHUNK_SIZE = 100;
+const albumKey = ({ name, artist }: Album) => `${name}\u0000${artist}`;
 
 function chunk<T>(items: T[], size: number): T[][] {
   const out: T[][] = [];
@@ -133,4 +25,172 @@ function chunk<T>(items: T[], size: number): T[][] {
     out.push(items.slice(i, i + size));
   }
   return out;
+}
+
+// @hiaaryan: Albums go first, since a song row points at its album by id.
+async function store(tracks: Track[], stamps: Map<string, number | null>) {
+  // @hiaaryan: One row per album, with the first cover and year any of its tracks carries.
+  const found = new Map<string, typeof albums.$inferInsert>();
+
+  for (const { tags, cover } of tracks) {
+    if (!tags) continue;
+
+    const key = albumKey(tags.album);
+    const album = found.get(key);
+
+    found.set(key, {
+      name: tags.album.name,
+      artist: tags.album.artist,
+      year: album?.year ?? (tags.album.year || null),
+      cover: album?.cover ?? cover,
+    });
+  }
+
+  if (found.size === 0) return;
+
+  // @hiaaryan: A kept album gives back its own id, and keeps its cover unless this batch brought
+  // one.
+  const kept = await db
+    .insert(albums)
+    .values([...found.values()])
+    .onConflictDoUpdate({
+      target: [albums.name, albums.artist],
+      set: {
+        year: sql`coalesce(excluded.year, ${albums.year})`,
+        cover: sql`coalesce(excluded.cover, ${albums.cover})`,
+      },
+    })
+    .returning({ id: albums.id, name: albums.name, artist: albums.artist });
+
+  const ids = new Map(kept.map((album) => [albumKey(album), album.id]));
+
+  // @hiaaryan: Written over its own row, so an id the app may be holding stays the same.
+  await db
+    .insert(songs)
+    .values(
+      tracks.flatMap(({ file, tags }) =>
+        tags
+          ? {
+              path: file.path,
+              stamp: stamps.get(file.path),
+              name: tags.title,
+              artist: tags.artist,
+              duration: file.duration,
+              track: tags.track || null,
+              disc: tags.disc || null,
+              album: ids.get(albumKey(tags.album)),
+            }
+          : [],
+      ),
+    )
+    .onConflictDoUpdate({
+      target: songs.path,
+      set: {
+        stamp: sql`excluded.stamp`,
+        name: sql`excluded.name`,
+        artist: sql`excluded.artist`,
+        duration: sql`excluded.duration`,
+        track: sql`excluded.track`,
+        disc: sql`excluded.disc`,
+        album: sql`excluded.album`,
+      },
+    });
+}
+
+// @hiaaryan: Reads only files that are new or changed. Resolves to whether anything was different.
+export async function scan(
+  folder: string,
+  onProgress?: (percent: number) => void,
+): Promise<boolean> {
+  const [found, kept] = await Promise.all([
+    commands.walk(folder),
+    db.select({ path: songs.path, stamp: songs.stamp }).from(songs),
+  ]);
+
+  // @hiaaryan: An unplugged drive walks as empty too, and that must not empty the library.
+  if (found.length === 0) return false;
+
+  const known = new Map<string, number | null>();
+  for (const { path, stamp } of kept) if (path) known.set(path, stamp);
+
+  // @hiaaryan: Files on disk are struck off `known`; what is left is no longer in the folder.
+  const stamps = new Map<string, number | null>();
+  for (const { path, stamp } of found) {
+    if (known.get(path) !== stamp) stamps.set(path, stamp);
+    known.delete(path);
+  }
+
+  if (stamps.size === 0 && known.size === 0) return false;
+
+  let read = 0;
+  for (const paths of chunk([...stamps.keys()], BATCH)) {
+    await store(await commands.read(paths), stamps);
+    onProgress?.(((read += paths.length) / stamps.size) * 100);
+  }
+
+  for (const paths of chunk([...known.keys()], BATCH)) {
+    await db.delete(songs).where(inArray(songs.path, paths));
+  }
+
+  // @hiaaryan: Last, once no song points at them: albums left with no tracks.
+  await db
+    .delete(albums)
+    .where(
+      notInArray(
+        albums.id,
+        db
+          .select({ id: songs.album })
+          .from(songs)
+          .where(isNotNull(songs.album)),
+      ),
+    );
+
+  return true;
+}
+
+let unwatch: (() => void) | undefined;
+let timer: ReturnType<typeof setTimeout> | undefined;
+let scanning = false;
+let stale = false;
+
+// @hiaaryan: One scan at a time: a change during one marks it stale, and it runs once more.
+async function rescan(folder: string) {
+  if (scanning) return void (stale = true);
+  scanning = true;
+
+  do {
+    stale = false;
+
+    try {
+      // @hiaaryan: Every list on screen reads the database again when it hears this.
+      if (await scan(folder)) await emit("library-change");
+    } catch (error) {
+      log(`Rescan failed: ${error}`, "error");
+    }
+  } while (stale);
+
+  scanning = false;
+}
+
+// @hiaaryan: Scans now, then on every change. Following another folder lets go of the one before.
+export async function follow(
+  folder: string,
+  onProgress?: (percent: number) => void,
+) {
+  unwatch?.();
+  unwatch = undefined;
+
+  try {
+    await scan(folder, onProgress);
+  } finally {
+    // @hiaaryan: Watched even when that scan failed: the next change gets another try.
+    unwatch = await watchImmediate(
+      folder,
+      () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => void rescan(folder), QUIET);
+      },
+      { recursive: true },
+    );
+  }
 }

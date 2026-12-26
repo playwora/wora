@@ -12,46 +12,33 @@ function getDb(): Promise<Database> {
   return connection;
 }
 
-// @hiaaryan: The drizzle database instance.
 export const db = drizzle<typeof schema>(
   async (sql, params, method) => {
     const sqlite = await getDb();
-    // oxlint-disable-next-line typescript/no-explicit-any -- Rows are expected to be any
-    let rows: any = [];
-    let results = [];
+    // @hiaaryan: Rethrown, not swallowed: an empty array here reads as an empty library.
+    const fail = (e: unknown): never => {
+      log(`SQL Error: ${e}`, "error");
+      throw e;
+    };
 
-    if (isSelectQuery(sql) || hasReturning(sql)) {
-      // @hiaaryan: Rethrown, not swallowed: an empty array here reads as an empty library.
-      rows = await sqlite.select(sql, params).catch((e) => {
-        log(`SQL Error: ${e}`, "error");
-        throw e;
-      });
-    } else {
-      rows = await sqlite.execute(sql, params).catch((e) => {
-        log(`SQL Error: ${e}`, "error");
-        throw e;
-      });
+    if (!isSelectQuery(sql) && !hasReturning(sql)) {
+      await sqlite.execute(sql, params).catch(fail);
       return { rows: [] };
     }
 
-    // oxlint-disable-next-line typescript/no-explicit-any -- Rows are expected to be any
-    rows = rows.map((row: any) => {
-      return Object.values(row);
-    });
-
-    results = method === "all" ? rows : rows[0];
-    return { rows: results };
+    const rows = (
+      await sqlite.select<Record<string, unknown>[]>(sql, params).catch(fail)
+    ).map((row) => Object.values(row));
+    return { rows: method === "all" ? rows : rows[0] };
   },
   { schema: schema },
 );
 
-// @hiaaryan: True when the query is a SELECT.
 function isSelectQuery(sql: string): boolean {
   const selectRegex = /^\s*SELECT\b/i;
   return selectRegex.test(sql);
 }
 
-// @hiaaryan: True when the query has a RETURNING clause.
 function hasReturning(sql: string): boolean {
   return /\bRETURNING\b/i.test(sql);
 }

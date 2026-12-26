@@ -7,17 +7,13 @@ import { cn } from "@/lib/utils";
 import type { LineProps } from "./types";
 import { Words } from "./words";
 
-// @hiaaryan: The full-screen sizes. Switched by `data-big` on the view, not by a prop: the
-// line is memoised, and how large it is drawn is nothing it needs to re-render for. Sized
-// off the window so a line fills the same share of the column on any display, with the
-// captions at half of it throughout.
+// @hiaaryan: Switched by `data-big` on the view, so the memoised line never re-renders for it.
 export const BIG_TEXT =
   "group-data-big/lyrics:text-[clamp(2.25rem,3vw,4.5rem)] group-data-big/lyrics:leading-tight";
 export const CAPTION =
   "text-base text-foreground/50 first-letter:uppercase group-data-big/lyrics:text-[clamp(1.125rem,1.5vw,2.25rem)]";
 
-// @hiaaryan: A line reads right to left when its first letter does. Decided from the lyric
-// alone, so a Latin caption above an Arabic line does not turn the line around.
+// @hiaaryan: From the lyric alone, so a Latin caption above an Arabic line does not turn it around.
 const RTL = /^[^\p{L}]*[\p{Script=Arabic}\p{Script=Hebrew}]/u;
 
 export const Line = React.memo<LineProps>(
@@ -55,8 +51,8 @@ export const Line = React.memo<LineProps>(
           : isActive
             ? "blur(0px)"
             : "blur(2px)",
-        // @hiaaryan: `--lyric-rest` is how dim the unsung words of the line are. It rides the
-        // same 800ms as the rest, or the word mask would cut in on the frame the line lights.
+        // @hiaaryan: `--lyric-rest` rides the same 800ms, or the word mask cuts in on the frame the
+        // line lights.
         transitionProperty: "opacity, transform, filter, color, --lyric-rest",
         transitionDuration: "800ms",
         transitionTimingFunction: "cubic-bezier(0.25, 0.1, 0.25, 1)",
@@ -65,9 +61,8 @@ export const Line = React.memo<LineProps>(
       [isActive, isUserScrolling],
     );
 
-    // @hiaaryan: A caption fades with its line but never reaches full strength, and the one
-    // above sits a step brighter than the one below. One with its own timed words also
-    // turns white while its line is active, so its sung words read as lit like the line's.
+    // @hiaaryan: A caption never reaches full strength; with timed words it turns white while
+    // active.
     const [aboveStyle, belowStyle] = useMemo(
       () =>
         [isActive ? 0.8 : 0.4, isActive ? 0.7 : 0.3].map(
@@ -87,16 +82,6 @@ export const Line = React.memo<LineProps>(
       }
     }, [onSeek, lyric.start]);
 
-    const handleKeyDown = useCallback(
-      (e: React.KeyboardEvent) => {
-        if (onSeek && (e.key === "Enter" || e.key === " ")) {
-          e.preventDefault();
-          handleSeek();
-        }
-      },
-      [onSeek, handleSeek],
-    );
-
     return (
       <div ref={lyricRef} className="w-full" style={lineStyle}>
         <button
@@ -104,7 +89,6 @@ export const Line = React.memo<LineProps>(
           dir={RTL.test(lyric.text) ? "rtl" : "ltr"}
           style={textStyle}
           onClick={handleSeek}
-          onKeyDown={handleKeyDown}
           disabled={!onSeek}
           tabIndex={onSeek ? 0 : -1}
           aria-label={

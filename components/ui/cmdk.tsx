@@ -3,17 +3,14 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { Command } from "cmdk";
 
-import { Beam } from "@/components/ui/beam";
 import { FIELD, FieldLines } from "@/components/ui/field";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 
-// @hiaaryan: Fixed, and known to the stack's offset: the card never resizes, so nothing in the
-// palette has to animate a box. Capped against the window so the field cannot leave the top.
+// @hiaaryan: Fixed, so nothing animates a box. Capped so the field cannot leave the top.
 const CARD_HEIGHT = "min(20rem, 50vh)";
 
-// @hiaaryan: Base UI's dialog, not cmdk's — `Command.Dialog` is the one part of cmdk built
-// on Radix, and nothing else in this app is. Everything below it is plain divs.
+// @hiaaryan: Base UI's dialog: `Command.Dialog` is the one part of cmdk built on Radix.
 export function CommandDialog({
   open,
   onOpenChange,
@@ -26,41 +23,27 @@ export function CommandDialog({
   onOpenChange: (open: boolean) => void;
   label: string;
   children: React.ReactNode;
-  // @hiaaryan: Off when the caller has already narrowed the list, so cmdk does not filter twice.
   shouldFilter?: boolean;
-  // @hiaaryan: True once there are results to show, which slides the stack up to make room.
   expanded?: boolean;
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        {/* @hiaaryan: Stacked pills, the way the player's two rows are built. The card's slot
-            is always in the layout, so this popup never changes size and its centring translate
-            is resolved once. Nothing here animates a box — see the stack below.
-
-            Asymmetric on purpose. Coming in it only scales: an ancestor below full opacity
-            renders its subtree as an isolated group, and a `backdrop-filter` inside one has no
-            page left to sample, so fading in left the field's blur inert until the fade ended.
-            Going out it fades as well — by then there is no blur left to protect, and without it
-            the popup shrank a little and then vanished mid-animation.
-
-            No backdrop element: the dialog is still modal, so Base UI blocks outside interaction
-            and closes on an outside press by itself. The card and the field blur the page behind
-            them, which is the dimming this would otherwise have painted. */}
+        {/* @hiaaryan: Scales in without fading: a faded ancestor leaves `backdrop-filter` nothing
+            to sample. */}
         <Dialog.Popup
           style={{ "--cmdk-card": CARD_HEIGHT } as React.CSSProperties}
           className="fixed top-1/2 left-1/2 z-9999 flex w-full max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col transition-[scale,opacity] duration-300 ease-apple data-closed:scale-95 data-closed:opacity-0 data-starting-style:scale-95"
         >
-          {/* @hiaaryan: The whole stack slides on one transform. Growing the card instead meant
-              laying out every frame and re-sampling its backdrop filter at a new size, which is
-              what dropped frames and read as a snag at the end. A transform touches neither. */}
+          {/* @hiaaryan: One transform slides the stack: growing the card laid out every frame and
+              dropped frames. */}
           <Command
             label={label}
             shouldFilter={shouldFilter}
             className={cn(
               "flex w-full flex-col gap-2 transition-transform duration-300 ease-apple",
               // @hiaaryan: Parked half the card plus the gap lower, so the field reads as centred
-              // while the card waits below the fold, then slides up to reveal it.
+              // until results come.
               expanded
                 ? "translate-y-0"
                 : "translate-y-[calc((var(--cmdk-card)+0.5rem)/2)]",
@@ -74,8 +57,6 @@ export function CommandDialog({
   );
 }
 
-// @hiaaryan: The homepage pill, down to the masked hairlines, so the palette opens on a
-// field that is already familiar. The lines are inset by the cap radius and fade before it.
 export function CommandInput({
   className,
   ...props
@@ -86,7 +67,9 @@ export function CommandInput({
         {...props}
         className={cn(
           FIELD,
-          "to-background/15 backdrop-blur-md placeholder:text-foreground/50",
+          // @hiaaryan: The bare `70%` is a colour hint: black lingers, then eases away.
+          "bg-[linear-gradient(to_bottom,var(--background),70%,color-mix(in_oklab,var(--foreground)_10%,transparent))]",
+          "backdrop-blur-md placeholder:text-foreground/50",
           className,
         )}
       />
@@ -95,31 +78,21 @@ export function CommandInput({
   );
 }
 
-// @hiaaryan: The results surface. Same card as the player's pills, scrolling the way every
-// other panel in the app does. `className` lands on the card, since that is what callers style.
 export function CommandList({
   className,
-  beam,
   header,
   ...props
 }: React.ComponentProps<typeof Command.List> & {
-  // @hiaaryan: Omitted means no beam at all; a boolean wraps the card and drives the animation.
-  // Same contract as the player's `Panel`, which beams the lyrics card while it is looking up.
-  beam?: boolean;
-  // @hiaaryan: Pinned above the results rather than scrolling away with them.
   header?: React.ReactNode;
 }) {
-  const card = (
+  return (
     <div
       className={cn(
         // @hiaaryan: The height the stack's offset is calculated from; it must not vary.
-        // The fill matches where the field's gradient ends, so the seam between the two
-        // continues rather than restarting — move one of those values and move the other.
-        "flex h-(--cmdk-card) w-full flex-col rounded-[38px] border-b-2 border-foreground/10 bg-background/15 shadow-2xl shadow-background/50 backdrop-blur-md",
+        "flex h-(--cmdk-card) w-full flex-col rounded-[38px] border-b-2 border-foreground/10 bg-background/25 shadow-[0_24px_80px] shadow-background backdrop-blur-lg",
         className,
       )}
     >
-      {/* @hiaaryan: Outside the scroller, so the filters stay put while results move under them. */}
       {header ? <div className="shrink-0 px-4 pt-4 pb-2">{header}</div> : null}
 
       <ScrollArea
@@ -127,15 +100,13 @@ export function CommandList({
         className="min-h-0 w-full grow"
         // @hiaaryan: The shell's `py-15` is for a page, not a card.
         viewportClassName="h-full w-full p-2"
-        // @hiaaryan: Panels go without one; the card's own edge is the affordance.
         scrollbar={false}
       >
         <Command.List
           {...props}
           className={cn(
-            // @hiaaryan: A column at least as tall as the viewport, so an empty state can fill the
-            // card. The sizer grows rather than taking `min-h-full`: a percentage cannot resolve
-            // against a parent whose own height is only a minimum.
+            // @hiaaryan: The sizer grows, not `min-h-full`: a percentage cannot resolve against a
+            // minimum height.
             "flex min-h-full w-full flex-col",
             "**:[[cmdk-list-sizer]]:flex **:[[cmdk-list-sizer]]:grow **:[[cmdk-list-sizer]]:flex-col",
           )}
@@ -143,11 +114,8 @@ export function CommandList({
       </ScrollArea>
     </div>
   );
-
-  return <Beam active={beam}>{card}</Beam>;
 }
 
-// @hiaaryan: Headings match a page's subtitle, so sections read the same everywhere.
 export function CommandGroup({
   className,
   ...props
@@ -163,8 +131,6 @@ export function CommandGroup({
   );
 }
 
-// @hiaaryan: Filter pills, in the shape of the ones macOS uses above its own results. Sized
-// down from the app's other pills, since several sit in a row inside a card.
 export function CommandTabs({
   value,
   onChange,
@@ -180,8 +146,7 @@ export function CommandTabs({
         <button
           key={option.value}
           type="button"
-          // @hiaaryan: The field keeps focus, so a filter can be picked mid-sentence and typing
-          // carries on. Without this the click lands on the button and the next keystroke is lost.
+          // @hiaaryan: Keeps focus in the field, so typing carries on after a filter is picked.
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => onChange(option.value)}
           className={cn(
@@ -198,8 +163,6 @@ export function CommandTabs({
   );
 }
 
-// @hiaaryan: A track row's shape. Keyboard selection and hover land on the same style, since
-// cmdk drives `data-selected` for both.
 export function CommandItem({
   className,
   ...props
@@ -210,22 +173,6 @@ export function CommandItem({
       className={cn(
         "flex w-full cursor-pointer items-center gap-4 rounded-3xl px-4 py-3 text-xs text-nowrap outline-none",
         "data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-40 data-[selected=true]:bg-foreground/10",
-        className,
-      )}
-    />
-  );
-}
-
-// @hiaaryan: The card's own hairline, faded at both ends like the input's.
-export function CommandSeparator({
-  className,
-  ...props
-}: React.ComponentProps<typeof Command.Separator>) {
-  return (
-    <Command.Separator
-      {...props}
-      className={cn(
-        "my-2 h-px w-full bg-foreground/10 mask-x-from-70%",
         className,
       )}
     />

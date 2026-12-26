@@ -18,7 +18,7 @@ export const getAlbums = async () => {
   return await db.select().from(albums).orderBy(asc(albums.name));
 };
 
-// @hiaaryan: A row as `getAlbums` returns it — inferred from the query, not the table.
+// @hiaaryan: A row as `getAlbums` returns it, inferred from the query, not the table.
 export type Album = Awaited<ReturnType<typeof getAlbums>>[number];
 
 export const getAlbum = async (id: number) => {
@@ -51,7 +51,7 @@ export const getSongsByPaths = async (paths: string[]) => {
     .where(inArray(songs.path, paths));
 };
 
-// @hiaaryan: A row as `getSongsByPaths` returns it — the album cover comes along.
+// @hiaaryan: A row as `getSongsByPaths` returns it: the album cover comes along.
 export type QueueSong = Awaited<ReturnType<typeof getSongsByPaths>>[number];
 
 // @hiaaryan: Every track alphabetically; without `collate nocase` SQLite sorts capitals first.

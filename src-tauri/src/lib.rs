@@ -1,6 +1,7 @@
 // @hiaaryan: Tauri commands and app setup. Playback lives in `player`, tags in `library`.
 
 mod discord;
+mod hog;
 mod library;
 mod player;
 #[cfg(target_os = "macos")]
@@ -20,8 +21,8 @@ mod window {
     }
 }
 
-use library::{read_metadata, TrackMetadata};
-use player::{PlayerCommand, PlayerHandle, PlayerState, QueueSnapshot};
+use library::{read_metadata, Found, TrackMetadata};
+use player::{Output, PlayerCommand, PlayerHandle, PlayerState, QueueSnapshot};
 #[cfg(debug_assertions)]
 use specta_typescript::Typescript;
 use std::{
@@ -119,6 +120,29 @@ async fn previous(player_state: State<'_, PlayerState>) -> Result<(), String> {
     send(&player_state, None, PlayerCommand::Previous)
 }
 
+#[command]
+async fn outputs() -> Vec<Output> {
+    player::outputs()
+}
+
+// @hiaaryan: Raw bytes, which reach the page as a buffer and not as a list of numbers.
+#[command]
+async fn scope(end: f64) -> tauri::ipc::Response {
+    tauri::ipc::Response::new(player::scope(end))
+}
+
+// @hiaaryan: Brought up like `volume` does, so a setting sent before the first track is kept.
+#[command]
+async fn output(
+    app: AppHandle,
+    player_state: State<'_, PlayerState>,
+    device: Option<String>,
+    exclusive: bool,
+) -> Result<(), String> {
+    let command = PlayerCommand::Output { device, exclusive };
+    send(&player_state, Some(app), command)
+}
+
 // @hiaaryan: Unused by the UI today; kept deliberately for a future "Add to queue".
 #[command]
 async fn append(
@@ -206,14 +230,21 @@ async fn metadata(app: AppHandle, path: String) -> Result<TrackMetadata, String>
 }
 
 #[command]
-async fn read(app: AppHandle, paths: Vec<String>) -> Result<Vec<TrackMetadata>, String> {
+async fn walk(folder: String) -> Vec<Found> {
+    library::walk(folder.into())
+}
+
+// @hiaaryan: The tags of every file that could be read. One that could not is left out and
+// logged: a single bad file, or one still being copied in, must not fail the rest.
+#[command]
+async fn read(app: AppHandle, paths: Vec<String>) -> Vec<TrackMetadata> {
     // @hiaaryan: Disk-bound, ~150ms per file cold; fan out so the device isn't idle between reads.
     let workers = thread::available_parallelism()
         .map_or(4, |n| n.get().min(8))
         .min(paths.len().max(1));
 
     let next = AtomicUsize::new(0);
-    let slots: Vec<OnceLock<Result<TrackMetadata, String>>> =
+    let slots: Vec<OnceLock<Option<TrackMetadata>>> =
         paths.iter().map(|_| OnceLock::new()).collect();
 
     thread::scope(|scope| {
@@ -221,27 +252,26 @@ async fn read(app: AppHandle, paths: Vec<String>) -> Result<Vec<TrackMetadata>, 
             scope.spawn(|| loop {
                 let index = next.fetch_add(1, Ordering::Relaxed);
                 let Some(path) = paths.get(index) else { return };
-                let _ = slots[index].set(read_metadata(&app, path));
+                let _ = slots[index].set(logged(read_metadata(&app, path), "read tags"));
             });
         }
     });
 
     slots
         .into_iter()
-        .map(|slot| slot.into_inner().expect("every slot is filled"))
+        .filter_map(|slot| slot.into_inner().flatten())
         .collect()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // @hiaaryan: One list: the same builder produces the invoke handler and the bindings.
-    // @hiaaryan: A failed command comes back as a value, not a rejection: most calls are fired
-    // and not awaited, and a rejection nobody is waiting for is an unhandled one.
+    // @hiaaryan: One list builds both the invoke handler and the bindings. Failures come back as
+    // values: most calls are not awaited, and a rejection nobody awaits is an unhandled one.
     let builder = Builder::<tauri::Wry>::new()
         .error_handling(ErrorHandlingMode::Result)
         .commands(collect_commands![
-            read, play, pause, metadata, seek, position, volume, next, previous, append, replace,
-            queue, setup, resizing, fullscreen, awake
+            walk, read, play, pause, metadata, seek, position, volume, next, previous, append,
+            replace, queue, setup, resizing, fullscreen, awake, outputs, output, scope
         ]);
 
     #[cfg(debug_assertions)]

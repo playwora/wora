@@ -4,6 +4,7 @@ import { CollapseIcon } from "@hugeicons-pro/core-solid-rounded";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import hotkeys from "hotkeys-js";
 import { AnimatePresence, motion } from "motion/react";
 import Image from "next/image";
 import { useEffect, useRef } from "react";
@@ -13,11 +14,9 @@ import { BLUR_SWAP, REVEAL_ON_MOUNT, revealTiming } from "@/lib/motion";
 
 import { Buttons, Scrubber } from "./controls";
 
-// @hiaaryan: How long the pointer has to sit still before it is put away.
 const IDLE_MS = 2500;
 
-// @hiaaryan: Whatever is inside fades across to its replacement when `id` changes, so a new
-// track's cover and colour arrive over the old ones rather than in place of them.
+// @hiaaryan: Fades across to its replacement when `id` changes.
 function Swap({
   id,
   className,
@@ -43,8 +42,6 @@ function Swap({
   );
 }
 
-// @hiaaryan: The player over the whole screen: the cover with the controls under it on one
-// side, the lyrics on the other.
 export function Fullscreen({
   open,
   onClose,
@@ -66,11 +63,10 @@ export function Fullscreen({
   position: number;
   setPosition: (seconds: number) => void;
   onScrub: (active: boolean) => void;
-  // @hiaaryan: The lyrics, in whichever state the lookup is in.
   children: React.ReactNode;
 }) {
-  // @hiaaryan: The window goes to the OS's own full screen with the view and comes back with
-  // it. The fade to black around each move is the veil's doing.
+  // @hiaaryan: The window follows the view into the OS's full screen; the fade around it is the
+  // veil's.
   useEffect(() => {
     if (!open) return;
 
@@ -83,17 +79,18 @@ export function Fullscreen({
   useEffect(() => {
     if (!open) return;
 
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+    // @hiaaryan: Kept from macOS, which leaves full screen on Escape itself: two exits toggle twice.
+    const exit = (event: KeyboardEvent) => {
+      event.preventDefault();
+      onClose();
     };
 
-    window.addEventListener("keydown", onKey);
+    hotkeys("esc", exit);
 
-    return () => window.removeEventListener("keydown", onKey);
+    return () => hotkeys.unbind("esc", exit);
   }, [open, onClose]);
 
-  // @hiaaryan: The pointer goes away once it stops moving, as in a video player, and comes
-  // back the moment it moves. An attribute and not state: nothing here needs to re-render.
+  // @hiaaryan: The pointer hides once it stops moving. An attribute, not state: nothing re-renders.
   const view = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -132,12 +129,9 @@ export function Fullscreen({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.5 }}
-          // @hiaaryan: On every descendant too, and forced: the buttons set a cursor of
-          // their own, which would otherwise win wherever the pointer came to rest.
+          // @hiaaryan: Forced on every descendant: the buttons set a cursor of their own.
           className="fixed inset-0 z-1000 overflow-hidden bg-background data-idle:cursor-none data-idle:**:cursor-none!"
         >
-          {/* @hiaaryan: The cover again, blurred out to the edges of the screen, so the view
-              takes its colour from the record that is playing. */}
           <Swap id={art} className="pointer-events-none absolute inset-0">
             <Image
               src={art}
@@ -157,9 +151,8 @@ export function Fullscreen({
             <HugeiconsIcon icon={CollapseIcon} size={18} />
           </button>
 
-          {/* @hiaaryan: The row is given its size outright. Left to size itself it measures
-              the lyrics column by its content — every line plus a screen of padding — and
-              grows to that, taking both columns off the screen with it. */}
+          {/* @hiaaryan: Sized outright: left to itself the row grows to the lyrics' content, off
+              the screen. */}
           <div className="relative grid h-full w-full grid-cols-2 grid-rows-1 items-center gap-[4vw] px-[6vw]">
             <motion.div
               {...REVEAL_ON_MOUNT}
@@ -210,8 +203,8 @@ export function Fullscreen({
               />
             </motion.div>
 
-            {/* @hiaaryan: No reveal here. The view fades itself in, and motion leaves the
-                reveal's `filter` on the element afterwards, over every lyric layer. */}
+            {/* @hiaaryan: No reveal: motion leaves its `filter` on the element afterwards, over
+                every lyric layer. */}
             <div className="h-full min-h-0 w-full mask-y-from-70%">
               {children}
             </div>

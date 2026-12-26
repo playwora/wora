@@ -13,9 +13,7 @@ const MAX_STAGGER = 12;
 // @hiaaryan: Pinned so a windowed list can turn a scroll offset into a row index and size its spacers.
 export const ROW_HEIGHT = 72;
 
-// @hiaaryan: A track row. Inside an album the track number leads; across albums pass a `cover`
-// instead. Memoised because a windowed list re-renders on every scroll step, and only the rows
-// entering or leaving actually change — `onSelect` takes the index so callers can keep it stable.
+// @hiaaryan: Memoised: a windowed list re-renders on every scroll step.
 export const TrackRow = memo(function TrackRow({
   name,
   artist,
