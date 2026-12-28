@@ -21,7 +21,7 @@ mod window {
     }
 }
 
-use library::{read_metadata, Found, TrackMetadata};
+use library::{read_metadata, Details, Found, TrackMetadata};
 use player::{Output, PlayerCommand, PlayerHandle, PlayerState, QueueSnapshot};
 #[cfg(debug_assertions)]
 use specta_typescript::Typescript;
@@ -131,6 +131,18 @@ async fn scope(end: f64) -> tauri::ipc::Response {
     tauri::ipc::Response::new(player::scope(end))
 }
 
+// @hiaaryan: Each band's gain in decibels, lowest first. One that is not a number would stay
+// in the filters for good.
+#[command]
+async fn equalize(gains: Vec<f64>) -> Result<(), String> {
+    if !gains.iter().all(|gain| gain.is_finite()) {
+        return Err(format!("Invalid gains: {gains:?}"));
+    }
+
+    player::equalize(&gains);
+    Ok(())
+}
+
 // @hiaaryan: Brought up like `volume` does, so a setting sent before the first track is kept.
 #[command]
 async fn output(
@@ -230,6 +242,11 @@ async fn metadata(app: AppHandle, path: String) -> Result<TrackMetadata, String>
 }
 
 #[command]
+async fn details(path: String) -> Result<Details, String> {
+    library::details(&path)
+}
+
+#[command]
 async fn walk(folder: String) -> Vec<Found> {
     library::walk(folder.into())
 }
@@ -271,7 +288,8 @@ pub fn run() {
         .error_handling(ErrorHandlingMode::Result)
         .commands(collect_commands![
             walk, read, play, pause, metadata, seek, position, volume, next, previous, append,
-            replace, queue, setup, resizing, fullscreen, awake, outputs, output, scope
+            replace, queue, setup, resizing, fullscreen, awake, outputs, output, scope, equalize,
+            details
         ]);
 
     #[cfg(debug_assertions)]
@@ -290,7 +308,7 @@ pub fn run() {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
                     tauri_plugin_log::Builder::default()
-                        .level(log::LevelFilter::Info)
+                        .level(tauri_plugin_log::log::LevelFilter::Info)
                         .build(),
                 )?;
             }

@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "visuals",
-  "description": "The visuals window only draws the sound: it may be moved by its top edge and hear when the track changes.",
-  "windows": ["visuals"],
+  "description": "The visuals and info windows only show what is playing: they may be moved by their top edge and hear when the track changes.",
+  "windows": ["visuals", "info"],
   "permissions": [
     "core:window:allow-start-dragging",
     "core:event:allow-listen",

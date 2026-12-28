@@ -26,6 +26,8 @@ export const commands = {
 	outputs: (options?: InvokeOptions) => __TAURI_INVOKE<Output[]>("outputs", undefined, options),
 	output: (device: string | null, exclusive: boolean, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("output", { device, exclusive }, options)),
 	scope: (end: number | null, options?: InvokeOptions) => __TAURI_INVOKE<unknown>("scope", { end }, options),
+	equalize: (gains: (number | null)[], options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("equalize", { gains }, options)),
+	details: (path: string, options?: InvokeOptions) => typedError<Details, string>(__TAURI_INVOKE("details", { path }, options)),
 };
 
 /** Built-in Tauri events */
@@ -69,6 +71,11 @@ export type AlbumTags = {
 	name: string,
 	artist: string,
 	year: number,
+};
+
+export type Details = {
+	file: ([string, string])[],
+	tags: ([string, string])[],
 };
 
 export type FileTags = {

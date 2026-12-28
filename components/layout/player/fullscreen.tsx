@@ -2,7 +2,6 @@
 
 import { CollapseIcon } from "@hugeicons-pro/core-solid-rounded";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { convertFileSrc } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import hotkeys from "hotkeys-js";
 import { AnimatePresence, motion } from "motion/react";
@@ -11,6 +10,7 @@ import { useEffect, useRef } from "react";
 
 import type { FileTags, MusicTags, TrackMetadata } from "@/bindings";
 import { BLUR_SWAP, REVEAL_ON_MOUNT, revealTiming } from "@/lib/motion";
+import { artSrc } from "@/lib/utils";
 
 import { Buttons, Scrubber } from "./controls";
 
@@ -117,7 +117,7 @@ export function Fullscreen({
     };
   }, [open]);
 
-  const art = cover ? convertFileSrc(cover) : "/album.png";
+  const art = artSrc(cover);
 
   return (
     <AnimatePresence>
@@ -137,7 +137,6 @@ export function Fullscreen({
               src={art}
               alt=""
               fill
-              unoptimized
               className="scale-125 object-cover opacity-35 blur-3xl saturate-150"
             />
           </Swap>
@@ -161,13 +160,7 @@ export function Fullscreen({
             >
               <div className="relative aspect-square w-full overflow-hidden rounded-4xl shadow-2xl shadow-background/50">
                 <Swap id={art} className="absolute inset-0">
-                  <Image
-                    src={art}
-                    alt=""
-                    fill
-                    unoptimized
-                    className="object-cover"
-                  />
+                  <Image src={art} alt="" fill className="object-cover" />
                 </Swap>
               </div>
 

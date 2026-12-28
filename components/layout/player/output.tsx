@@ -46,7 +46,7 @@ export const Output = memo(function Output({
       <Menu.Portal>
         <Menu.Positioner
           side="top"
-          align="end"
+          align="start"
           sideOffset={20}
           className="z-9999"
         >

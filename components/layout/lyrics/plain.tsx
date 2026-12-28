@@ -43,7 +43,7 @@ export function PlainView({ lyrics, big }: { lyrics: string; big?: boolean }) {
               <span className="block first-letter:uppercase">{line.text}</span>
               {line.below && (
                 <span className={cn("mt-1 block opacity-30", CAPTION)}>
-                  {line.below}
+                  {line.below.join(" ")}
                 </span>
               )}
             </p>

@@ -5,14 +5,13 @@ import {
   ArrowUp01Icon,
 } from "@hugeicons-pro/core-bulk-rounded";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { convertFileSrc } from "@tauri-apps/api/core";
 import Image from "next/image";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { commands } from "@/bindings";
 import { getSongsByPaths, type QueueSong } from "@/lib/db/queries";
 import { log } from "@/lib/logger";
-import { convertTime } from "@/lib/utils";
+import { artSrc, convertTime } from "@/lib/utils";
 
 const SLIDE_MS = 1200;
 const STAGGER_MS = 60;
@@ -84,15 +83,10 @@ const Row = memo(function Row({
       className="flex w-full items-center gap-3 px-4 py-2"
     >
       <div className="relative size-12 shrink-0">
-        <Image
-          src={song?.cover ? convertFileSrc(song.cover) : "/album.png"}
-          alt=""
-          fill
-          className="rounded-xl"
-        />
+        <Image src={artSrc(song?.cover)} alt="" fill className="rounded-xl" />
       </div>
       <div className="flex w-full flex-col overflow-hidden mask-r-from-50% mask-r-to-90% text-nowrap">
-        <p className="text-xs font-medium text-foreground">
+        <p className="text-xs font-medium">
           {song?.name ?? path.split("/").pop()}
         </p>
         <p className="text-xs text-foreground/50">

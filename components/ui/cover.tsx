@@ -1,9 +1,8 @@
 "use client";
 
-import { convertFileSrc } from "@tauri-apps/api/core";
 import Image from "next/image";
 
-import { cn } from "@/lib/utils";
+import { artSrc, cn } from "@/lib/utils";
 
 // @hiaaryan: Album art with its fallback. The wrapper carries the size and the radius, and
 // `overflow-hidden` clips the fill image to it, so one component covers every size in the app.
@@ -21,16 +20,7 @@ export function Cover({
         className,
       )}
     >
-      <Image
-        src={src ? convertFileSrc(src) : "/album.png"}
-        alt=""
-        fill
-        sizes="96px"
-        loading="lazy"
-        decoding="async"
-        className="object-cover"
-        unoptimized
-      />
+      <Image src={artSrc(src)} alt="" fill className="object-cover" />
     </div>
   );
 }

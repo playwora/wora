@@ -128,8 +128,11 @@ void main() {
 }
 `;
 
+// @hiaaryan: Hoisted: built per render it re-ran the effect, and with it the whole WebGL context.
+const WHITE: [number, number, number] = [1, 1, 1];
+
 const Threads: React.FC<ThreadsProps> = ({
-  color = [1, 1, 1],
+  color = WHITE,
   amplitude = 1,
   distance = 0,
   enableMouseInteraction = false,

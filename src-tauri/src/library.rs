@@ -4,8 +4,9 @@ use image::{codecs::jpeg::JpegEncoder, imageops::FilterType};
 use lofty::{
     file::{AudioFile, FileType, TaggedFileExt},
     picture::Picture,
-    prelude::ItemKey,
+    prelude::{Accessor, ItemKey},
     probe::Probe,
+    tag::ItemValue,
 };
 use serde::Serialize;
 use specta::Type;
@@ -13,6 +14,7 @@ use std::{
     collections::hash_map::DefaultHasher,
     fs,
     hash::{Hash, Hasher},
+    io::Cursor,
     path::PathBuf,
     thread,
     time::UNIX_EPOCH,
@@ -26,7 +28,7 @@ const AUDIO: [&str; 6] = ["mp3", "wav", "ogg", "flac", "aac", "m4a"];
 
 // @hiaaryan: An audio file and when it last changed, in milliseconds. A scan compares the
 // stamp with the one it kept, and reads the file again only when the two differ.
-#[derive(Debug, Serialize, Type)]
+#[derive(Serialize, Type)]
 pub struct Found {
     pub path: String,
     pub stamp: f64,
@@ -84,14 +86,14 @@ pub(crate) fn walk(folder: PathBuf) -> Vec<Found> {
     found
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Serialize, Type)]
 pub struct AlbumTags {
     pub name: String,
     pub artist: String,
     pub year: u32,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Serialize, Type)]
 pub struct MusicTags {
     pub title: String,
     pub artist: String,
@@ -100,7 +102,7 @@ pub struct MusicTags {
     pub disc: u32,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Serialize, Type)]
 pub struct FileTags {
     pub path: String,
     pub duration: f64,
@@ -132,7 +134,7 @@ fn is_lossless(file_type: FileType, bit_depth: Option<u8>) -> bool {
     }
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Serialize, Type)]
 pub struct TrackMetadata {
     pub file: FileTags,
     // @hiaaryan: `None` for a file that carries no tags at all.
@@ -221,7 +223,8 @@ pub(crate) fn read_metadata(app: &AppHandle, path: &str) -> Result<TrackMetadata
                     .get_string(ItemKey::AlbumArtist)
                     .unwrap_or("Unknown Artist")
                     .to_string(),
-                year: text(ItemKey::RecordingDate).parse().unwrap_or_default(),
+                // @hiaaryan: Read as a date: most files carry a whole one, not a bare year.
+                year: tag.date().map_or(0, |date| date.year.into()),
             },
             track: tag_number(tag, ItemKey::TrackNumber),
             disc: tag_number(tag, ItemKey::DiscNumber),
@@ -247,4 +250,103 @@ pub(crate) fn read_metadata(app: &AppHandle, path: &str) -> Result<TrackMetadata
         .and_then(|(picture, tags)| cache_cover(app, &tags.album, picture));
 
     Ok(TrackMetadata { file, tags, cover })
+}
+
+// @hiaaryan: All a file says about itself, as names and values ready to show.
+#[derive(Serialize, Type)]
+pub struct Details {
+    pub file: Vec<(String, String)>,
+    pub tags: Vec<(String, String)>,
+}
+
+pub(crate) fn details(path: &str) -> Result<Details, String> {
+    let tagged = Probe::open(path)
+        .and_then(Probe::read)
+        .map_err(|e| format!("failed to read {path}: {e}"))?;
+
+    let (properties, tag) = (tagged.properties(), tagged.tags().last());
+    let seconds = properties.duration().as_secs();
+
+    // @hiaaryan: Only its header is read for the size, so the picture is never decoded.
+    let cover = tag.and_then(|tag| tag.pictures().first()).map(|picture| {
+        let kind = picture.mime_type().map_or("image", |kind| kind.as_str());
+        let weight = format!("{:.1} MB", picture.data().len() as f64 / 1e6);
+
+        image::ImageReader::new(Cursor::new(picture.data()))
+            .with_guessed_format()
+            .ok()
+            .and_then(|reader| reader.into_dimensions().ok())
+            .map_or_else(
+                || format!("{kind}, {weight}"),
+                |(width, height)| format!("{width} × {height}, {kind}, {weight}"),
+            )
+    });
+
+    let file = [
+        ("Format", Some(format!("{:?}", tagged.file_type()))),
+        (
+            "Size",
+            fs::metadata(path)
+                .ok()
+                .map(|file| format!("{:.1} MB", file.len() as f64 / 1e6)),
+        ),
+        (
+            "Duration",
+            Some(format!("{}:{:02}", seconds / 60, seconds % 60)),
+        ),
+        (
+            "Sample Rate",
+            properties
+                .sample_rate()
+                .map(|rate| format!("{} kHz", f64::from(rate) / 1000.0)),
+        ),
+        (
+            "Bit Depth",
+            properties.bit_depth().map(|depth| format!("{depth} bit")),
+        ),
+        (
+            "Channels",
+            properties.channels().map(|channels| channels.to_string()),
+        ),
+        (
+            "Audio Bitrate",
+            properties
+                .audio_bitrate()
+                .map(|rate| format!("{rate} kbps")),
+        ),
+        (
+            "Overall Bitrate",
+            properties
+                .overall_bitrate()
+                .map(|rate| format!("{rate} kbps")),
+        ),
+        ("Tag Format", tag.map(|tag| format!("{:?}", tag.tag_type()))),
+        ("Cover", cover),
+    ]
+    .into_iter()
+    .filter_map(|(name, value)| Some((name.to_owned(), value?)))
+    .collect();
+
+    // @hiaaryan: Named as lofty names them, "TrackTitle"; the UI sets the words apart.
+    let mut tags: Vec<_> = tag
+        .into_iter()
+        .flat_map(|tag| tag.items())
+        // @hiaaryan: The words of the song are the lyrics card's to show, not a row's.
+        .filter(|item| !matches!(item.key(), ItemKey::Lyrics | ItemKey::UnsyncLyrics))
+        .map(|item| {
+            let value = match item.value() {
+                ItemValue::Text(text) | ItemValue::Locator(text) => text.clone(),
+                ItemValue::Binary(data) => format!("{} bytes", data.len()),
+            };
+
+            (format!("{:?}", item.key()), value)
+        })
+        // @hiaaryan: A tag a file carries with nothing in it is not worth a row.
+        .filter(|(_, value)| !value.trim().is_empty())
+        .collect();
+
+    // @hiaaryan: By name, which puts the album's, the disc's and the track's own side by side.
+    tags.sort();
+
+    Ok(Details { file, tags })
 }

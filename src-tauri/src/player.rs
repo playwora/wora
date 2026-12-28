@@ -20,9 +20,11 @@ use souvlaki::{
 };
 use specta::Type;
 use std::{
+    cell::RefCell,
+    f64::consts::{SQRT_2, TAU},
     fs::File,
     sync::{
-        atomic::{AtomicU32, AtomicUsize, Ordering},
+        atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering},
         mpsc::{channel, Receiver, Sender},
         Arc, Mutex,
     },
@@ -32,7 +34,7 @@ use std::{
 use tauri::{AppHandle, Emitter};
 
 // @hiaaryan: What is queued and where playback sits in it; the UI resolves paths itself.
-#[derive(Debug, Serialize, Type, Clone)]
+#[derive(Serialize, Type)]
 pub(crate) struct QueueSnapshot {
     pub paths: Vec<String>,
     pub index: u32,
@@ -92,8 +94,139 @@ pub(crate) fn scope(end: f64) -> Vec<u8> {
         .collect()
 }
 
-// @hiaaryan: Wraps the decoder, as `EmptyCallback` would resample every boundary. It says
-// when the track's first sample is asked for, and copies what passes through to the scope.
+// @hiaaryan: Where the equaliser's bands sit, an octave apart, in hertz.
+const BANDS: [f64; 10] = [
+    31.25, 62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0,
+];
+
+// @hiaaryan: Each band's gain in decibels, as the bits of an `f64`, and how often they were
+// set: the audio thread works its filters out again only when that count moves.
+static GAINS: [AtomicU64; BANDS.len()] = [const { AtomicU64::new(0) }; BANDS.len()];
+static TUNINGS: AtomicUsize = AtomicUsize::new(0);
+
+pub(crate) fn equalize(gains: &[f64]) {
+    for (band, gain) in GAINS.iter().zip(gains) {
+        band.store(gain.to_bits(), Ordering::Relaxed);
+    }
+    TUNINGS.fetch_add(1, Ordering::Release);
+}
+
+// @hiaaryan: A peaking filter an octave wide, from the Audio EQ Cookbook: `b0 b1 b2 a1 a2`.
+fn peak(frequency: f64, gain: f64, rate: f64) -> [f64; 5] {
+    // @hiaaryan: A band the rate cannot carry passes everything as it is.
+    if 2.0 * frequency >= rate {
+        return [1.0, 0.0, 0.0, 0.0, 0.0];
+    }
+
+    let turn = TAU * frequency / rate;
+    let amount = 10f64.powf(gain / 40.0);
+    let alpha = turn.sin() / (2.0 * SQRT_2);
+    let (middle, scale) = (-2.0 * turn.cos(), 1.0 + alpha / amount);
+
+    [
+        (1.0 + alpha * amount) / scale,
+        middle / scale,
+        (1.0 - alpha * amount) / scale,
+        middle / scale,
+        (1.0 - alpha / amount) / scale,
+    ]
+}
+
+// @hiaaryan: How many times over a filter raises the power of a tone at `frequency`.
+fn power([b0, b1, b2, a1, a2]: [f64; 5], frequency: f64, rate: f64) -> f64 {
+    let turn = TAU * frequency / rate;
+    let (once, twice) = (turn.cos(), (2.0 * turn).cos());
+
+    (b0 * b0 + b1 * b1 + b2 * b2 + 2.0 * (b0 * b1 + b1 * b2) * once + 2.0 * b0 * b2 * twice)
+        / (1.0 + a1 * a1 + a2 * a2 + 2.0 * (a1 + a1 * a2) * once + 2.0 * a2 * twice)
+}
+
+// @hiaaryan: One band's filter, and what it remembers of each channel. FLAC carries eight at most.
+#[derive(Clone, Copy)]
+struct Band {
+    weights: [f64; 5],
+    memory: [[f64; 2]; 8],
+}
+
+struct Equalizer {
+    tunings: usize,
+    rate: u32,
+    // @hiaaryan: What keeps the loudest boost under full scale. `None` with every band at
+    // zero, when samples pass untouched.
+    headroom: Option<f64>,
+    bands: [Band; BANDS.len()],
+}
+
+// @hiaaryan: The audio thread's own, not each track's: sound running on across a gapless
+// boundary would click if the next track's filters started from silence.
+thread_local! {
+    static EQUALIZER: RefCell<Equalizer> = const {
+        RefCell::new(Equalizer {
+            tunings: 0,
+            rate: 0,
+            headroom: None,
+            bands: [Band { weights: [0.0; 5], memory: [[0.0; 2]; 8] }; BANDS.len()],
+        })
+    };
+}
+
+impl Equalizer {
+    fn tune(&mut self, rate: f64) {
+        let gains = GAINS
+            .each_ref()
+            .map(|gain| f64::from_bits(gain.load(Ordering::Relaxed)));
+
+        for ((band, frequency), gain) in self.bands.iter_mut().zip(BANDS).zip(gains) {
+            band.weights = peak(frequency, gain, rate);
+        }
+
+        // @hiaaryan: Boosts beside each other add up, so the loudest pitch is looked for at
+        // each band and half-way to the next, not read off the highest gain.
+        let loudest = BANDS
+            .iter()
+            .flat_map(|frequency| [*frequency, frequency * SQRT_2])
+            .map(|frequency| {
+                let raised = |band: &Band| power(band.weights, frequency, rate);
+                self.bands.iter().map(raised).product::<f64>()
+            })
+            .fold(1.0, f64::max);
+
+        self.headroom = gains
+            .iter()
+            .any(|gain| *gain != 0.0)
+            .then(|| loudest.sqrt().recip());
+    }
+
+    #[inline]
+    fn run(&mut self, channel: u16, sample: Sample, rate: u32) -> Sample {
+        let tunings = TUNINGS.load(Ordering::Acquire);
+        if (tunings, rate) != (self.tunings, self.rate) {
+            (self.tunings, self.rate) = (tunings, rate);
+            self.tune(f64::from(rate));
+        }
+
+        let Some(headroom) = self.headroom else {
+            return sample;
+        };
+
+        // @hiaaryan: In `f64`: at high rates the low bands sit too close to 1 for an `f32`.
+        let mut value = f64::from(sample) * headroom;
+        for band in &mut self.bands {
+            let [b0, b1, b2, a1, a2] = band.weights;
+            let [first, second] = &mut band.memory[usize::from(channel) % 8];
+
+            let out = b0 * value + *first;
+            *first = b1 * value - a1 * out + *second;
+            *second = b2 * value - a2 * out;
+            value = out;
+        }
+
+        value as Sample
+    }
+}
+
+// @hiaaryan: Wraps the decoder, as `EmptyCallback` would resample every boundary. It says when
+// the track starts, equalises what passes through and copies that to the scope.
 struct Tap<S> {
     inner: S,
     on_start: Option<Box<dyn FnOnce() + Send>>,
@@ -123,8 +256,11 @@ impl<S: Source> Iterator for Tap<S> {
             on_start();
         }
 
+        let (channels, rate) = (self.inner.channels().get(), self.inner.sample_rate().get());
+        let sample =
+            EQUALIZER.with_borrow_mut(|equalizer| equalizer.run(self.channel, sample, rate));
+
         // @hiaaryan: Mono fills both sides, and channels past the second are left out.
-        let channels = self.inner.channels().get();
         match self.channel {
             0 => self.frame = [sample; 2],
             1 => self.frame[1] = sample,
@@ -138,9 +274,7 @@ impl<S: Source> Iterator for Tap<S> {
             let at = 2 * (SCOPE.frames.fetch_add(1, Ordering::Relaxed) % SCOPE_FRAMES);
             SCOPE.samples[at].store(self.frame[0].to_bits(), Ordering::Relaxed);
             SCOPE.samples[at + 1].store(self.frame[1].to_bits(), Ordering::Relaxed);
-            SCOPE
-                .rate
-                .store(self.inner.sample_rate().get(), Ordering::Relaxed);
+            SCOPE.rate.store(rate, Ordering::Relaxed);
         }
 
         Some(sample)
@@ -226,7 +360,7 @@ pub(crate) enum PlayerCommand {
 }
 
 // @hiaaryan: A device the sound can go to, by the id cpal will find it by again.
-#[derive(Debug, Serialize, Type)]
+#[derive(Serialize, Type)]
 pub(crate) struct Output {
     id: String,
     name: String,
@@ -569,7 +703,6 @@ fn media_window_handle(app: &AppHandle) -> Option<*mut std::ffi::c_void> {
 // @hiaaryan: The presentation thread: keeps the UI, the OS media controls and Discord in step.
 // Emitting crosses the IPC boundary, which must not happen on the audio thread.
 fn present(app: &AppHandle, commands: Sender<PlayerCommand>, updates: Receiver<MediaUpdate>) {
-    // @hiaaryan: `None` unless an application id is configured.
     let discord = DiscordPresence::new();
     let mut controls = logged(
         MediaControls::new(PlatformConfig {
@@ -632,7 +765,7 @@ fn present(app: &AppHandle, commands: Sender<PlayerCommand>, updates: Receiver<M
                     );
                 }
 
-                if let (Some(discord), Some(tags)) = (&discord, metadata.tags) {
+                if let Some(tags) = metadata.tags {
                     discord.send(Presence::Track {
                         title: tags.title,
                         artist: tags.artist,
@@ -649,9 +782,7 @@ fn present(app: &AppHandle, commands: Sender<PlayerCommand>, updates: Receiver<M
                 };
                 logged(app.emit("playback-change", event), "emit playback-change");
 
-                if let Some(discord) = &discord {
-                    discord.send(Presence::Playback { playing, position });
-                }
+                discord.send(Presence::Playback { playing, position });
 
                 if let Some(controls) = controls.as_mut() {
                     let progress = Some(MediaPosition(position));
@@ -739,3 +870,26 @@ impl PlayerHandle {
 }
 
 pub(crate) type PlayerState = Mutex<Option<PlayerHandle>>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // @hiaaryan: The loudest a full-scale tone at `frequency` comes out, once it has settled.
+    fn heard(frequency: f64) -> Sample {
+        let tone = |index: u32| (TAU * frequency * f64::from(index) / 48000.0).sin() as Sample;
+        let run =
+            |index| EQUALIZER.with_borrow_mut(|equalizer| equalizer.run(0, tone(index), 48000));
+
+        (0..96000).map(run).skip(48000).fold(0.0, Sample::max)
+    }
+
+    #[test]
+    fn boosts_stay_under_full_scale_and_flat_is_untouched() {
+        equalize(&[12.0; 10]);
+        assert!((heard(1000.0) - 1.0).abs() < 0.01 && heard(1414.0) < 1.01);
+
+        equalize(&[0.0; 10]);
+        assert_eq!(heard(1000.0).to_bits(), 1f32.to_bits());
+    }
+}

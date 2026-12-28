@@ -31,76 +31,72 @@ export default function Page() {
   const [progress, setProgress] = useState(0);
 
   return (
-    <div className="relative h-dvh">
+    <main className="relative h-dvh">
       <div className="flex h-full items-center">
         <div className="flex h-full min-w-[15%] items-center gap-4 px-8 text-3xl leading-0 font-medium">
           <Mark className="w-10.5" />
           Wora
         </div>
         <div className="relative h-full w-full mask-x-from-80%">
-          <Threads amplitude={0.5} distance={0} enableMouseInteraction={true} />
+          <Threads amplitude={0.5} distance={0} enableMouseInteraction />
         </div>
       </div>
       <div className="absolute bottom-1/4 left-8 flex flex-col gap-4">
         <span className="flex items-center gap-1 text-xs opacity-50">
           <HugeiconsIcon icon={ArrowDownRight01Icon} className="size-3.5" />
-          Get started with your library{" "}
+          Get started with your library
         </span>
-        <div className="flex items-center gap-2">
-          <Button
-            disabled={isLoading}
-            className="w-48"
-            onClick={async () => {
-              const folder = await open({
-                title: "Select Library Folder",
-                multiple: false,
-                directory: true,
-              });
-              if (!folder) return;
+        <Button
+          disabled={isLoading}
+          className="w-48"
+          onClick={async () => {
+            const folder = await open({
+              title: "Select Library Folder",
+              multiple: false,
+              directory: true,
+            });
+            if (!folder) return;
 
-              setIsLoading(true);
-              setProgress(0);
+            setIsLoading(true);
+            setProgress(0);
 
-              try {
-                await follow(folder as string, wholePercent(setProgress));
-                // @hiaaryan: Saved only after a scan succeeds, so a failed one is not remembered.
-                await setLibraryFolder(folder as string);
-                router.replace("/albums");
-              } catch (error) {
-                // @hiaaryan: Without this the button stays disabled and setup cannot be retried.
-                log(`Setup failed: ${error}`, "error");
-              } finally {
-                setIsLoading(false);
-              }
-            }}
-          >
-            <div className="flex items-center gap-2">
-              <AnimatePresence mode="wait">
-                <motion.span
-                  key={isLoading ? "loading" : "default"}
-                  transition={{
-                    type: "spring",
-                    duration: 0.5,
-                    bounce: 0.1,
-                  }}
-                  initial={{
-                    opacity: 0,
-                    y: -10,
-                    scale: 0.95,
-                  }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 10, scale: 0.95 }}
-                >
-                  <HugeiconsIcon
-                    icon={isLoading ? Loading03Icon : FolderMusicIcon}
-                    className={cn("size-4", isLoading && "animate-spin")}
-                  />
-                </motion.span>
-              </AnimatePresence>
-              <span>Select Library Folder</span>
-            </div>
-          </Button>
-        </div>
+            try {
+              await follow(folder, wholePercent(setProgress));
+              // @hiaaryan: Saved only after a scan succeeds, so a failed one is not remembered.
+              await setLibraryFolder(folder);
+              router.replace("/albums");
+            } catch (error) {
+              // @hiaaryan: Without this the button stays disabled and setup cannot be retried.
+              log(`Setup failed: ${error}`, "error");
+            } finally {
+              setIsLoading(false);
+            }
+          }}
+        >
+          <AnimatePresence mode="wait">
+            <motion.span
+              key={isLoading ? "loading" : "default"}
+              transition={{
+                type: "spring",
+                duration: 0.5,
+                bounce: 0.1,
+              }}
+              initial={{
+                opacity: 0,
+                y: -10,
+                scale: 0.95,
+              }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 10, scale: 0.95 }}
+            >
+              <HugeiconsIcon
+                icon={isLoading ? Loading03Icon : FolderMusicIcon}
+                className={cn("size-4", isLoading && "animate-spin")}
+              />
+            </motion.span>
+          </AnimatePresence>
+          <span>Select Library Folder</span>
+        </Button>
       </div>
       <AnimatePresence>
         {isLoading && (
@@ -111,7 +107,7 @@ export default function Page() {
             <span className="text-nowrap opacity-50">
               Synchronizing Library
             </span>
-            <Progress className="w-full" value={progress} max={100} />
+            <Progress className="w-full" value={progress} />
           </motion.div>
         )}
       </AnimatePresence>
@@ -119,6 +115,6 @@ export default function Page() {
         <Mark className="w-4.5" />
         <span className="text-xs opacity-50">Wora. Copyright {YEAR}.</span>
       </div>
-    </div>
+    </main>
   );
 }

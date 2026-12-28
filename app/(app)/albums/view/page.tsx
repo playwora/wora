@@ -13,7 +13,7 @@ import { getAlbum, getAlbumSongs, type Song } from "@/lib/db/queries";
 import { useLoad } from "@/lib/load";
 import { REVEAL_ON_MOUNT, revealTiming } from "@/lib/motion";
 import { playFrom } from "@/lib/playback";
-import { cn, convertTime } from "@/lib/utils";
+import { artSrc, cn, convertTime } from "@/lib/utils";
 
 // @hiaaryan: Hoisted, so an unloaded album is the same array every render.
 const NONE: Song[] = [];
@@ -51,14 +51,12 @@ function AlbumDetail() {
   return (
     <div className="flex w-full flex-col gap-10">
       {album?.cover ? (
-        <div className="pointer-events-none fixed inset-x-0 top-0 -z-10 aspect-3/1 overflow-hidden mask-x-from-70% mask-b-from-10%">
+        <div className="wora-dome pointer-events-none fixed inset-x-0 top-0 -z-10 aspect-3/1 overflow-hidden">
           <Image
             src={convertFileSrc(album.cover)}
             alt=""
             aria-hidden
             fill
-            sizes="100vw"
-            unoptimized
             className="scale-110 object-cover object-bottom blur-2xl"
           />
         </div>
@@ -81,12 +79,10 @@ function AlbumDetail() {
       >
         <div className="relative size-56 shrink-0">
           <Image
-            src={album?.cover ? convertFileSrc(album.cover) : "/album.png"}
+            src={artSrc(album?.cover)}
             alt={album?.name ?? "Unknown Album"}
             fill
-            sizes="224px"
             className="rounded-3xl"
-            unoptimized
           />
         </div>
         <div className="flex flex-col gap-2">

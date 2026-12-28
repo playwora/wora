@@ -99,7 +99,7 @@ export function CommandList({
         // @hiaaryan: `min-h-0` or a flex item refuses to shrink below its content.
         className="min-h-0 w-full grow"
         // @hiaaryan: The shell's `py-15` is for a page, not a card.
-        viewportClassName="h-full w-full p-2"
+        viewportClassName="p-2"
         scrollbar={false}
       >
         <Command.List
@@ -171,7 +171,7 @@ export function CommandItem({
     <Command.Item
       {...props}
       className={cn(
-        "flex w-full cursor-pointer items-center gap-4 rounded-3xl px-4 py-3 text-xs text-nowrap outline-none",
+        "flex w-full cursor-pointer items-center gap-4 rounded-3xl px-4 py-3 outline-none",
         "data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-40 data-[selected=true]:bg-foreground/10",
         className,
       )}

@@ -73,7 +73,7 @@ function Match({
     <>
       <Cover src={cover} className="size-10 rounded-lg" />
       <div className="flex w-full flex-col overflow-hidden mask-r-from-70% text-nowrap">
-        <p className="text-xs font-medium text-foreground">{name}</p>
+        <p className="text-xs font-medium">{name}</p>
         <p className="text-xs text-foreground/50">{by}</p>
       </div>
     </>

@@ -23,10 +23,10 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // @hiaaryan: The splash and the visuals are windows of their own: no title bar, nothing to veil.
+  // @hiaaryan: Splash, visuals and info are windows of their own: no title bar, nothing to veil.
   const path = usePathname();
   const splash = path === "/splash";
-  const bare = splash || path === "/visuals";
+  const bare = splash || path === "/visuals" || path === "/info";
 
   return (
     <html lang="en" className="dark relative">

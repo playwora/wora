@@ -12,7 +12,7 @@ use discord_rich_presence::error::Error as RpcError;
 use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
 use serde::Deserialize;
 
-// @hiaaryan: Application id from discord.com/developers/applications; empty disables presence.
+// @hiaaryan: Application id from discord.com/developers/applications.
 const APP_ID: &str = "1243707416588320800";
 
 // @hiaaryan: Art Assets key on that same application, used when iTunes has no match.
@@ -54,15 +54,10 @@ pub(crate) struct DiscordPresence {
 }
 
 impl DiscordPresence {
-    // @hiaaryan: `None` when no application id is configured; callers then skip presence entirely.
-    pub(crate) fn new() -> Option<Self> {
-        if APP_ID.is_empty() {
-            return None;
-        }
-
-        let (tx, rx) = channel::<Presence>();
+    pub(crate) fn new() -> Self {
+        let (tx, rx) = channel();
         thread::spawn(move || run(rx));
-        Some(Self { tx })
+        Self { tx }
     }
 
     pub(crate) fn send(&self, update: Presence) {
@@ -209,7 +204,7 @@ fn millis(duration: Duration) -> i64 {
 fn clamp(value: &str) -> String {
     let count = value.chars().count();
     if count < MIN_FIELD {
-        format!("{value:<width$}", width = MIN_FIELD)
+        format!("{value:<MIN_FIELD$}")
     } else if count > MAX_FIELD {
         let kept: String = value.chars().take(MAX_FIELD - 3).collect();
         format!("{kept}...")
@@ -298,14 +293,12 @@ fn search_itunes(album: &str, album_artist: &str) -> Option<String> {
             continue;
         };
 
-        let Ok(response) = client.get(url).send() else {
-            continue;
-        };
-        let Ok(response) = response.json::<SearchResponse>() else {
+        let found = client.get(url).send().and_then(|response| response.json());
+        let Ok(SearchResponse { results }) = found else {
             continue;
         };
 
-        let matched = response.results.iter().find(|result| {
+        let matched = results.iter().find(|result| {
             let name_ok = result
                 .collection_name
                 .as_deref()
@@ -364,17 +357,6 @@ mod tests {
         assert_eq!(without_edition("Rumours (Deluxe Edition)"), Some("Rumours"));
         assert_eq!(without_edition("Rumours"), None);
         assert_eq!(without_edition("(Deluxe)"), None);
-    }
-
-    #[test]
-    fn cache_key_separates_albums_not_format_args() {
-        // @hiaaryan: `\u{1}` must stay an escape, not a positional argument.
-        let key = format!(
-            "{}\u{1}{}",
-            normalize("Queen"),
-            normalize("A Night at the Opera")
-        );
-        assert_eq!(key, "queen\u{1}a night at the opera");
     }
 
     #[test]

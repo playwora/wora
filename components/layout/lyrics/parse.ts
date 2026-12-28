@@ -4,6 +4,7 @@ import type { LyricProps, WordProps } from "./types";
 
 const LRC_LINE = /^\[(\d{2}):(\d{2})\.(\d{2,3})\]\s*(.*)$/;
 const BRACKET = /[[(](.*?)[)\]]/;
+const BRACKETS = new RegExp(BRACKET, "g");
 const BRACKET_MARKS = /[()[\]]/g;
 
 const LEAD_MS = 1000;
@@ -27,42 +28,33 @@ const bare = (text: string) => text.replace(/[^\p{L}\p{N}]+/gu, "");
 interface Split {
   text: string;
   above?: string;
-  below?: string;
+  below?: string[];
   // @hiaaryan: Where each bracket chunk sat in the raw text, so its words can be told apart.
   cuts: [number, number][];
 }
 
-// @hiaaryan: A bracket that opens the line captions it from above; the first one after that, from
-// below.
+// @hiaaryan: A bracket that opens the line captions it from above; every one after, from below.
 function liftBrackets(raw: string): Split {
   const cuts: [number, number][] = [];
-  let above: string | undefined;
+  const below: string[] = [];
+  let text = "";
   let from = 0;
 
-  const lead = BRACKET.exec(raw);
-
-  if (lead && lead.index === 0) {
-    const afterBracketPos = lead[0].length;
-    const hasCommaSpace =
-      raw.slice(afterBracketPos, afterBracketPos + 2) === ", ";
-
-    above = lead[1].trim();
-    cuts.push([0, afterBracketPos]);
-    from = afterBracketPos + (hasCommaSpace ? 2 : 0);
+  for (const aside of raw.matchAll(BRACKETS)) {
+    cuts.push([aside.index, aside.index + aside[0].length]);
+    below.push(aside[1].trim());
+    text += raw.slice(from, aside.index);
+    from = aside.index + aside[0].length;
   }
 
-  const rest = raw.slice(from);
-  const aside = BRACKET.exec(rest);
-
-  if (!aside) return { text: rest.trim(), above, cuts };
-
-  const end = aside.index + aside[0].length;
-  cuts.push([from + aside.index, from + end]);
-
+  // @hiaaryan: A lifted bracket leaves its comma behind a space, or alone at the very start.
   return {
-    text: (rest.slice(0, aside.index) + rest.slice(end)).trim(),
-    above,
-    below: aside[1].trim(),
+    text: (text + raw.slice(from))
+      .replace(/\s+(?=,)|^, /g, "")
+      .replace(/\s+/g, " ")
+      .trim(),
+    above: cuts[0]?.[0] === 0 ? below.shift() : undefined,
+    below: below.length ? below : undefined,
     cuts,
   };
 }
@@ -183,8 +175,7 @@ function placeWords(
   const unwrapped = split.cuts.length === 0 && BRACKET.test(raw);
 
   const words: WordProps[] = [];
-  const above: WordProps[] = [];
-  const below: WordProps[] = [];
+  const asides: WordProps[][] = split.cuts.map(() => []);
   let cursor = 0;
 
   for (let index = 0; index < source.length; index++) {
@@ -200,7 +191,8 @@ function placeWords(
     // @hiaaryan: A word inside a bracket belongs to that caption, without the marks: "(ah)," is
     // "ah".
     const until = cursor;
-    const cut = split.cuts.find(([from, to]) => at < to && until > from);
+    const hit = split.cuts.findIndex(([from, to]) => at < to && until > from);
+    const cut = split.cuts[hit];
     const text = cut
       ? raw.slice(Math.max(at, cut[0] + 1), Math.min(until, cut[1] - 1)).trim()
       : unwrapped
@@ -217,13 +209,8 @@ function placeWords(
       Math.max(MIN_WORD_MS, end - word.start),
     );
     const letters = text.match(/[\p{L}\p{N}]/gu)?.length ?? 1;
-    const run = !cut
-      ? words
-      : cut === split.cuts[0] && split.above !== undefined
-        ? above
-        : below;
 
-    run.push({
+    (cut ? asides[hit] : words).push({
       text,
       start: word.start,
       end: word.start + duration,
@@ -234,10 +221,17 @@ function placeWords(
 
   if (!spelled(words, split.text)) return undefined;
 
+  const aboveWords =
+    split.above === undefined
+      ? undefined
+      : spelled(asides.shift() ?? [], split.above);
+  const below = asides.map((run, index) => spelled(run, split.below?.[index]));
+
+  // @hiaaryan: Captions swap by their timing, so one that is not spelled leaves them all untimed.
   return {
     words,
-    aboveWords: spelled(above, split.above),
-    belowWords: spelled(below, split.below),
+    aboveWords,
+    belowWords: below.every((run) => run !== undefined) ? below : undefined,
   };
 }
 
@@ -263,7 +257,7 @@ export function parseTimed(lines: TimedLine[]): LyricProps[] {
     const sung = [
       placed?.aboveWords,
       placed?.words,
-      placed?.belowWords,
+      ...(placed?.belowWords ?? []),
     ].flatMap((run) => run ?? []);
 
     // @hiaaryan: Waiting is capped at the line's own first word, so an overlapping line does not

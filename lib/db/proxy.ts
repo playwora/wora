@@ -21,7 +21,7 @@ export const db = drizzle<typeof schema>(
       throw e;
     };
 
-    if (!isSelectQuery(sql) && !hasReturning(sql)) {
+    if (!/^\s*SELECT\b|\bRETURNING\b/i.test(sql)) {
       await sqlite.execute(sql, params).catch(fail);
       return { rows: [] };
     }
@@ -31,14 +31,5 @@ export const db = drizzle<typeof schema>(
     ).map((row) => Object.values(row));
     return { rows: method === "all" ? rows : rows[0] };
   },
-  { schema: schema },
+  { schema },
 );
-
-function isSelectQuery(sql: string): boolean {
-  const selectRegex = /^\s*SELECT\b/i;
-  return selectRegex.test(sql);
-}
-
-function hasReturning(sql: string): boolean {
-  return /\bRETURNING\b/i.test(sql);
-}

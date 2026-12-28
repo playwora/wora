@@ -82,6 +82,45 @@ async function readLyricsfile(
   return read.some((line) => line.words) ? read : undefined;
 }
 
+const STAMP = /^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/;
+
+const bare = (text: string) =>
+  text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+// @hiaaryan: How far a typical line may start from the entry's own LRC and still be trusted.
+const DRIFT_MS = 250;
+
+// @hiaaryan: lrclib holds word timings that are seconds out. The same entry's LRC is the check.
+function agrees(lines: TimedLine[], lrc: string) {
+  const stamps = lrc.split("\n").flatMap((row) => {
+    const [, minutes, seconds, text] = row.trim().match(STAMP) ?? [];
+
+    return minutes
+      ? [{ at: (+minutes * 60 + +seconds) * 1000, text: bare(text) }]
+      : [];
+  });
+
+  const gaps: number[] = [];
+  let cursor = 0;
+
+  for (const line of lines) {
+    const text = bare(line.text);
+    if (!text) continue;
+
+    // @hiaaryan: Looked for a few rows on, as the two are not always split into the same lines.
+    const at = stamps
+      .slice(cursor, cursor + 4)
+      .findIndex((stamp) => stamp.text === text);
+    if (at === -1) continue;
+
+    gaps.push(Math.abs(stamps[cursor + at].at - line.start));
+    cursor += at + 1;
+  }
+
+  // @hiaaryan: The median, so one stray line does not condemn the rest. Nothing to compare passes.
+  return (gaps.sort((a, b) => a - b)[gaps.length >> 1] ?? 0) <= DRIFT_MS;
+}
+
 const TIMEOUT_MS = 8000;
 
 const rank = (song: LrcLibSong) =>
@@ -104,29 +143,34 @@ export const fetchLyrics = async (
 
   const found = (await response.json()) as LrcLibSong[];
 
+  const off = (song: LrcLibSong) => Math.abs(song.duration - duration);
+
   const songs = found.filter(
     (song) =>
-      Math.abs(song.duration - duration) <= 2.5 &&
+      off(song) <= 2.5 &&
       (song.syncedLyrics !== null || song.plainLyrics !== null),
   );
 
-  // @hiaaryan: Word-synced, then line-synced, then plain. The sort is stable, so within a
-  // rank lrclib's own ordering still decides.
-  songs.sort((a, b) => rank(b) - rank(a));
+  // @hiaaryan: Word-synced, then line-synced, then plain. Within a rank the nearest in
+  // length comes first: it is the likeliest to be this very recording.
+  songs.sort((a, b) => rank(b) - rank(a) || off(a) - off(b));
 
+  // @hiaaryan: The word-synced hits come first: the first one whose timing holds up is taken.
   for (const song of songs) {
-    const lines =
-      song.hasWordSync && song.lyricsfile
-        ? await readLyricsfile(song.lyricsfile)
-        : undefined;
+    if (!song.hasWordSync || !song.lyricsfile) break;
 
-    if (lines) {
-      return { type: "synced", lyrics: song.syncedLyrics ?? "", lines };
-    }
+    const lines = await readLyricsfile(song.lyricsfile);
+    const lyrics = song.syncedLyrics ?? "";
 
-    if (song.syncedLyrics) {
-      return { type: "synced", lyrics: song.syncedLyrics };
+    if (lines && agrees(lines, lyrics)) {
+      return { type: "synced", lyrics, lines };
     }
+  }
+
+  const synced = songs.find((song) => song.syncedLyrics);
+
+  if (synced?.syncedLyrics) {
+    return { type: "synced", lyrics: synced.syncedLyrics };
   }
 
   const plain = songs.find((song) => song.plainLyrics);

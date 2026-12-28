@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import { useTauriEvent } from "@/lib/events";
 import { log } from "@/lib/logger";
@@ -14,18 +14,14 @@ export function useLoad<T>(key: string | number, load: () => Promise<T>) {
   useTauriEvent("library-change", () => setRevision((count) => count + 1));
 
   // @hiaaryan: The loader closes over props, so it is read fresh instead of being keyed on.
-  const latest = useRef(load);
-
-  useLayoutEffect(() => {
-    latest.current = load;
-  });
+  const latest = useEffectEvent(load);
 
   useEffect(() => {
     let cancelled = false;
 
     (async () => {
       try {
-        const value = await latest.current();
+        const value = await latest();
         if (!cancelled) setData(value);
       } catch (error) {
         // @hiaaryan: The page keeps its empty state; without this the query rejects unhandled.

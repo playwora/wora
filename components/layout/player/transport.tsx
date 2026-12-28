@@ -1,10 +1,9 @@
 "use client";
 
-import { convertFileSrc } from "@tauri-apps/api/core";
 import Image from "next/image";
 
 import type { FileTags, MusicTags, TrackMetadata } from "@/bindings";
-import { cn } from "@/lib/utils";
+import { artSrc, cn } from "@/lib/utils";
 
 import { Buttons, Scrubber } from "./controls";
 import { PILL } from "./pill";
@@ -32,7 +31,7 @@ export function Transport({
   onExpand: () => void;
 }) {
   return (
-    <div className={cn("relative h-16.5 w-full gap-10!", PILL)}>
+    <div className={cn(PILL, "relative h-16.5 w-full gap-10")}>
       <div className="flex w-full max-w-[35%] items-center gap-3">
         <button
           type="button"
@@ -40,15 +39,10 @@ export function Transport({
           onClick={onExpand}
           className="wora-ts relative size-11 shrink-0 cursor-pointer hover:origin-bottom-right hover:scale-200"
         >
-          <Image
-            src={cover ? convertFileSrc(cover) : "/album.png"}
-            alt=""
-            fill
-            className="rounded-xl"
-          />
+          <Image src={artSrc(cover)} alt="" fill className="rounded-xl" />
         </button>
         <div className="flex w-full flex-col overflow-hidden mask-r-from-75% text-nowrap">
-          <p className="text-sm font-medium text-foreground">{music.title}</p>
+          <p className="text-sm font-medium">{music.title}</p>
           <p className="text-xs text-foreground/50">{music.artist}</p>
         </div>
       </div>

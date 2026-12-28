@@ -1,9 +1,14 @@
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { type ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
+
+// @hiaaryan: A cover's path as an address the web view can load, or the placeholder without one.
+export const artSrc = (cover?: string | null) =>
+  cover ? convertFileSrc(cover) : "/album.png";
 
 export const convertTime = (seconds: number | null | undefined) => {
   if (!seconds) return "--:--";
@@ -33,3 +38,7 @@ export function scrollParent(node: HTMLElement | null) {
 
   return null;
 }
+
+// @hiaaryan: What a file's format is called wherever it is named.
+export const quality = (file: { hi_res: boolean; lossless: boolean }) =>
+  file.hi_res ? "Hi-Res Lossless" : file.lossless ? "Lossless" : "Lossy";

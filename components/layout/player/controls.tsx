@@ -86,10 +86,8 @@ export function Scrubber({
 
       <Slider
         value={[position]}
-        min={0}
         // @hiaaryan: Base UI rejects max <= min, and duration is absent until a track loads.
         max={Math.max(duration ?? 0, 1)}
-        step={1}
         className="w-full"
         onPreview={onPreview}
         onValueChange={(v) => {

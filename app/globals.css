@@ -131,3 +131,20 @@ body {
 .wora-ts {
   @apply transition-[background-color,border-color,box-shadow,color,filter,opacity,scale,transform,width] duration-500 ease-[cubic-bezier(0.65,0,0.35,1)];
 }
+
+/* @hiaaryan: Fades out from the top centre, across times down, each as (1 - t^2)^2. Many
+   stops on a curve with no corner in it, or every stop shows as a faint line in the blur. */
+.wora-dome {
+  --fall:
+    #000, rgb(0 0 0 / 0.995) 5%, rgb(0 0 0 / 0.98) 10%, rgb(0 0 0 / 0.956) 15%,
+    rgb(0 0 0 / 0.922) 20%, rgb(0 0 0 / 0.879) 25%, rgb(0 0 0 / 0.828) 30%,
+    rgb(0 0 0 / 0.77) 35%, rgb(0 0 0 / 0.706) 40%, rgb(0 0 0 / 0.636) 45%,
+    rgb(0 0 0 / 0.562) 50%, rgb(0 0 0 / 0.487) 55%, rgb(0 0 0 / 0.41) 60%,
+    rgb(0 0 0 / 0.334) 65%, rgb(0 0 0 / 0.26) 70%, rgb(0 0 0 / 0.191) 75%,
+    rgb(0 0 0 / 0.13) 80%, rgb(0 0 0 / 0.077) 85%, rgb(0 0 0 / 0.036) 90%,
+    rgb(0 0 0 / 0.01) 95%, #0000;
+  mask-image:
+    linear-gradient(to bottom, var(--fall)),
+    radial-gradient(50% 1000%, var(--fall));
+  mask-composite: intersect;
+}

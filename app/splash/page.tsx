@@ -16,7 +16,7 @@ export default function Splashscreen() {
     <main className="flex h-dvh w-full flex-col items-center justify-center gap-5 rounded-2xl bg-background px-10">
       <Mark className="w-8.5" />
       <div className="flex w-full flex-col items-center gap-3">
-        <Progress className="w-full" value={progress} max={100} />
+        <Progress className="w-full" value={progress} />
         <p className="font-mono text-xs opacity-30">
           {progress > 0
             ? `Scanning your library · ${Math.round(progress)}%`

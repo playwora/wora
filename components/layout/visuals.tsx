@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { commands } from "@/bindings";
+import { Axis, LABEL, ladder, type Mark, percent } from "@/components/ui/axis";
 import { useTauriEvent } from "@/lib/events";
 import { analyse, FLOOR, gather, SIZE, span } from "@/lib/spectrum";
 import { cn } from "@/lib/utils";
@@ -38,18 +39,6 @@ const INK = "255 255 255";
 
 const WAVE = SIZE / 2;
 const USUAL = 44100;
-
-// @hiaaryan: A tick placed by a CSS length along its axis. Named ones are main ticks.
-type Mark = { at: string; name?: string };
-
-// @hiaaryan: Rounded: the browser shortens long decimals in prebuilt HTML, failing hydration.
-const percent = (share: number) => `${+(100 * share).toFixed(3)}%`;
-
-const ladder = (low: number, high: number, steps: number, every: number) =>
-  Array.from({ length: steps + 1 }, (_, step): Mark => ({
-    at: percent(step / steps),
-    name: step % every ? undefined : `${low + ((high - low) * step) / steps}`,
-  }));
 
 const LOUDNESS = ladder(QUIETEST, 0, 20, 4);
 const LEVELS = ladder(FLOOR, 0, 12, 4);
@@ -93,70 +82,6 @@ function times(rate: number) {
       at: percent((fifth * step) / 5 / whole),
       name: fifth % 5 ? undefined : `${(fifth * step) / 5}ms`,
     }),
-  );
-}
-
-const LABEL = "font-mono text-[10px] tracking-widest text-foreground uppercase";
-
-// @hiaaryan: Per side: the box, a mark's layout, the edge it is placed from, main and small tick
-// sizes.
-const AXES = {
-  left: [
-    "inset-y-0 right-full mr-4",
-    "right-0 h-0 flex-row-reverse",
-    "bottom",
-    "h-px w-1.5",
-    "h-px w-[3px]",
-  ],
-  right: [
-    "inset-y-0 left-full ml-4",
-    "left-0 h-0",
-    "bottom",
-    "h-px w-1.5",
-    "h-px w-[3px]",
-  ],
-  below: [
-    "inset-x-0 top-full mt-4",
-    "top-0 w-0 flex-col",
-    "left",
-    "h-1.5 w-px",
-    "h-[3px] w-px",
-  ],
-  ago: [
-    "inset-x-0 top-full mt-4",
-    "top-0 w-0 flex-col",
-    "right",
-    "h-1.5 w-px",
-    "h-[3px] w-px",
-  ],
-} as const;
-
-// @hiaaryan: Nothing here is moved by a transform, so every tick lands on whole pixels.
-function Axis({ side, marks }: { side: keyof typeof AXES; marks: Mark[] }) {
-  const [box, mark, edge, main, small] = AXES[side];
-
-  return (
-    <div className={cn("pointer-events-none absolute", box)}>
-      {marks.map(({ at, name }) => (
-        <div
-          key={at}
-          className={cn("absolute flex items-center gap-1.5", mark)}
-          style={{ [edge]: at }}
-        >
-          <span
-            className={cn(
-              "shrink-0",
-              name === undefined
-                ? cn(small, "bg-foreground/15")
-                : cn(main, "bg-amber-500"),
-            )}
-          />
-          <span className="font-mono text-[9px] whitespace-nowrap text-foreground">
-            {name}
-          </span>
-        </div>
-      ))}
-    </div>
   );
 }
 

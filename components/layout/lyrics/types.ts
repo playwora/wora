@@ -12,21 +12,20 @@ export interface WordProps {
 export interface LyricProps {
   id: string;
   text: string;
-  // @hiaaryan: Bracketed asides lifted out of the line: one that opened it, and one from anywhere
-  // after.
+  // @hiaaryan: Bracketed asides lifted out of the line: one that opened it, and every one after.
   above?: string;
-  below?: string;
+  below?: string[];
   start: number;
   // @hiaaryan: Only on word-synced lines.
   words?: WordProps[];
   // @hiaaryan: The captions' own words, where the timing reaches into the brackets.
   aboveWords?: WordProps[];
-  belowWords?: WordProps[];
+  belowWords?: WordProps[][];
 }
 
 export interface ViewProps {
   lyrics: LyricProps[];
-  onSeek?: (timeInSeconds: number) => void;
+  onSeek: (timeInSeconds: number) => void;
   // @hiaaryan: The full-screen player's size.
   big?: boolean;
 }
@@ -38,6 +37,6 @@ export interface LineProps {
   effectiveActiveIndex: number;
   shouldAnimateTransform: boolean;
   lyricRef: (el: HTMLDivElement | null) => void;
-  onSeek?: (timeInSeconds: number) => void;
+  onSeek: (timeInSeconds: number) => void;
   isUserScrolling: boolean;
 }

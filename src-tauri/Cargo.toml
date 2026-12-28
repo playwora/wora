@@ -3,8 +3,6 @@ name = "wora"
 version = "0.1.0"
 description = "A cross-platform lossless audio player built with Tauri and Next.js 🎧"
 authors = ["Aaryan Kapoor"]
-license = ""
-repository = ""
 edition = "2021"
 rust-version = "1.89"
 
@@ -17,7 +15,6 @@ tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
-log = "0.4"
 tauri = { version = "2.13.1", features = [
   "protocol-asset",
   "macos-private-api",
@@ -39,7 +36,6 @@ specta = "=2.0.0-rc.29"
 specta-typescript = "0.0.16"
 tauri-specta = { version = "=2.0.0-rc.30", features = ["derive", "typescript"] }
 rodio = "0.23.0"
-fix-path-env = { git = "https://github.com/tauri-apps/fix-path-env-rs" }
 souvlaki = "0.9.3"
 url = "2.5.9"
 discord-rich-presence = "1.2.0"

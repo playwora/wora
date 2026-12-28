@@ -170,11 +170,7 @@ export const View = memo(function View({ lyrics, onSeek, big }: ViewProps) {
     [scrollBy],
   );
 
-  useEffect(() => {
-    return () => {
-      clearUserScrollTimeout();
-    };
-  }, [clearUserScrollTimeout]);
+  useEffect(() => clearUserScrollTimeout, [clearUserScrollTimeout]);
 
   const effectiveActiveIndex = activeLineIndex === -1 ? 0 : activeLineIndex;
   const shouldAnimateTransform = placed && (!isUserScrolling || isResetting);

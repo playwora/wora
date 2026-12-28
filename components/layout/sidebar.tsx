@@ -74,31 +74,24 @@ function Sidebar() {
             <TooltipTrigger
               render={
                 page.href ? (
-                  <Link href={page.href}>
-                    <HugeiconsIcon
-                      icon={page.icon}
-                      className={cn(
-                        current !== page.href && "opacity-50",
-                        "size-5",
-                      )}
-                    />
-                  </Link>
+                  <Link href={page.href} />
                 ) : (
                   <button
                     type="button"
+                    aria-label={page.label}
                     onClick={page.action}
                     className="cursor-pointer"
-                  >
-                    <HugeiconsIcon
-                      icon={page.icon}
-                      className="size-5 opacity-50"
-                    />
-                  </button>
+                  />
                 )
               }
-            />
+            >
+              <HugeiconsIcon
+                icon={page.icon}
+                className={cn("size-5", current !== page.href && "opacity-50")}
+              />
+            </TooltipTrigger>
             <TooltipContent side="right" sideOffset={20}>
-              <p>{page.label}</p>
+              {page.label}
             </TooltipContent>
           </Tooltip>
         ))}

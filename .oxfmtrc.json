@@ -12,7 +12,7 @@
   "bracketSameLine": false,
   "bracketSpacing": true,
   "singleAttributePerLine": false,
-  "ignorePatterns": ["bindings.ts"],
+  "ignorePatterns": ["bindings.ts", "components/ui/gradual-blur.tsx"],
   "sortImports": true,
   "sortTailwindcss": {
     "functions": ["cn", "clsx", "cva", "tw"],

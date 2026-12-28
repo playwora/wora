@@ -14,11 +14,10 @@
     "windows": [
       {
         "label": "main",
+        "title": "Wora",
         "visible": false,
         "width": 1600,
         "height": 900,
-        "resizable": true,
-        "fullscreen": false,
         "hiddenTitle": true,
         "titleBarStyle": "Overlay",
         "trafficLightPosition": {
@@ -28,6 +27,7 @@
       },
       {
         "label": "splash",
+        "title": "Wora",
         "url": "/splash",
         "width": 360,
         "height": 220,

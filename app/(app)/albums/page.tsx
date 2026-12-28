@@ -1,6 +1,5 @@
 "use client";
 
-import { convertFileSrc } from "@tauri-apps/api/core";
 import { motion } from "motion/react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -10,6 +9,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { type Album, getAlbums } from "@/lib/db/queries";
 import { useLoad } from "@/lib/load";
 import { REVEAL, revealTiming } from "@/lib/motion";
+import { artSrc } from "@/lib/utils";
 import { useWindowedRange } from "@/lib/windowing";
 
 // @hiaaryan: Hoisted, so an unloaded grid is the same array every render.
@@ -48,15 +48,12 @@ const AlbumTile = memo(function AlbumTile({
             and re-rasterises the whole cover every frame. Same geometry, no second surface. */}
         <div className="relative size-56 rounded-3xl shadow-[0_4px_3px_rgb(0_0_0/0.07),0_2px_2px_rgb(0_0_0/0.06)]">
           <Image
-            src={album.cover ? convertFileSrc(album.cover) : "/album.png"}
+            src={artSrc(album.cover)}
             alt={album.name ?? "Unknown Album"}
             fill
-            sizes="224px"
             // @hiaaryan: The window is the laziness; loading here decodes ahead of the reveal.
             loading="eager"
-            decoding="async"
             className="rounded-3xl"
-            unoptimized
           />
         </div>
 
