@@ -1,9 +1,14 @@
 "use client";
 
 import { ContextMenu } from "@base-ui/react/context-menu";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 
-import { MENU, MENU_ITEM, MENU_RULE } from "@/components/layout/player/pill";
+import {
+  Glide,
+  MENU,
+  MENU_ITEM,
+  MENU_RULE,
+} from "@/components/layout/player/pill";
 import {
   addToPlaylist,
   getPlaylists,
@@ -58,6 +63,7 @@ export function TrackMenu({
         <ContextMenu.Positioner className="z-9999">
           {track ? (
             <ContextMenu.Popup className={MENU}>
+              <Glide />
               <ContextMenu.Item
                 className={MENU_ITEM}
                 onClick={() => track.path && void enqueue(track.path)}
@@ -65,27 +71,25 @@ export function TrackMenu({
                 Add to queue
               </ContextMenu.Item>
 
-              <ContextMenu.Separator className={MENU_RULE} />
-
-              {playlists.map(({ id, name }) =>
-                id === playlist ? (
+              {/* @hiaaryan: Favourites stands with the queue; the playlists made since come
+                  under a line of their own. */}
+              {playlists.map(({ id, name }, index) => (
+                <Fragment key={id}>
                   <ContextMenu.Item
-                    key={id}
                     className={MENU_ITEM}
-                    onClick={() => void removeFromPlaylist(id, track.id)}
+                    onClick={() =>
+                      void (
+                        id === playlist ? removeFromPlaylist : addToPlaylist
+                      )(id, track.id)
+                    }
                   >
-                    Remove from {name}
+                    {id === playlist ? "Remove from" : "Add to"} {name}
                   </ContextMenu.Item>
-                ) : (
-                  <ContextMenu.Item
-                    key={id}
-                    className={MENU_ITEM}
-                    onClick={() => void addToPlaylist(id, track.id)}
-                  >
-                    Add to {name}
-                  </ContextMenu.Item>
-                ),
-              )}
+                  {name === "Favourites" && index < playlists.length - 1 ? (
+                    <ContextMenu.Separator className={MENU_RULE} />
+                  ) : null}
+                </Fragment>
+              ))}
             </ContextMenu.Popup>
           ) : null}
         </ContextMenu.Positioner>

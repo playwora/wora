@@ -1,40 +1,38 @@
 "use client";
 
 import { Menu } from "@base-ui/react/menu";
-import { Switch } from "@base-ui/react/switch";
 import { Speaker01Icon, Tick02Icon } from "@hugeicons-pro/core-bulk-rounded";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { memo, useCallback, useEffect, useState } from "react";
 
 import { commands, type Output as Device } from "@/bindings";
+import { Switch } from "@/components/ui/switch";
 import { chooseOutput, type OutputChoice } from "@/lib/output";
 import { saved } from "@/lib/saved";
 import { useSignal } from "@/lib/signal";
 import { cn } from "@/lib/utils";
 
-import { MARKED, MENU, MENU_ITEM as ITEM, MENU_RULE } from "./pill";
+import { Glide, MARKED, MENU, MENU_ITEM as ITEM } from "./pill";
 
 const TICK = <HugeiconsIcon icon={Tick02Icon} size={14} />;
 
 const [useReplayGain, setReplayGain] = saved("wora:replaygain", false);
 
-// @hiaaryan: A menu row that is on or off. The row is what is clicked and reached by key;
-// the switch only shows it, so it takes no click or focus of its own.
+// @hiaaryan: A menu row that is on or off, and the switch only shows it: the row takes the
+// click and the key. Inset as far as the rows in the well, so every label lines up.
 function Toggle({
   children,
   ...props
 }: React.ComponentProps<typeof Menu.CheckboxItem>) {
   return (
-    <Menu.CheckboxItem className={ITEM} {...props}>
+    <Menu.CheckboxItem className={`${ITEM} mx-1`} {...props}>
       {children}
-      <Switch.Root
+      <Switch
         checked={props.checked}
         readOnly
         tabIndex={-1}
-        className="pointer-events-none flex h-4 w-7 rounded-full bg-foreground/15 p-0.5 transition-colors duration-300 ease-out data-checked:bg-foreground"
-      >
-        <Switch.Thumb className="size-3 rounded-full bg-foreground transition-[translate,background-color] duration-300 ease-out data-checked:translate-x-3 data-checked:bg-background" />
-      </Switch.Root>
+        className="pointer-events-none"
+      />
     </Menu.CheckboxItem>
   );
 }
@@ -82,7 +80,11 @@ export const Output = memo(function Output({
           className="z-9999"
         >
           <Menu.Popup className={MENU}>
+            <Glide />
+            {/* @hiaaryan: The devices take the top of the card in a lighter shade, out to its
+                edges; the switches stand on the card below. */}
             <Menu.RadioGroup
+              className="-mx-1.5 -mt-1.5 mb-1.5 rounded-b-[1.25rem] bg-neutral-800 p-2.5"
               value={choice.device ?? ""}
               onValueChange={(device: string) =>
                 chooseOutput({ ...choice, device: device || null })
@@ -105,8 +107,6 @@ export const Output = memo(function Output({
               ))}
             </Menu.RadioGroup>
 
-            <Menu.Separator className={MENU_RULE} />
-
             <Toggle
               checked={choice.exclusive}
               onCheckedChange={(exclusive) =>
@@ -116,9 +116,12 @@ export const Output = memo(function Output({
               Exclusive mode
             </Toggle>
 
-            <Toggle checked={levelled} onCheckedChange={setReplayGain}>
-              ReplayGain
-            </Toggle>
+            {/* @hiaaryan: Offered only where the playing track has a level to play at. */}
+            {signal?.replaygain ? (
+              <Toggle checked={levelled} onCheckedChange={setReplayGain}>
+                ReplayGain
+              </Toggle>
+            ) : null}
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>

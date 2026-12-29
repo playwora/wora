@@ -2,12 +2,13 @@
 
 import { HugeiconsIcon } from "@hugeicons/react";
 import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useRef } from "react";
 
 import { BLUR_SWAP, PILL_SPRING } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 const PILL_BASE =
-  "flex items-center justify-between gap-2 rounded-3xl border-b-2 border-foreground/10 bg-foreground/10 p-3 backdrop-blur-3xl";
+  "flex items-center justify-between gap-2 rounded-3xl border-b-2 border-foreground/10 bg-foreground/10 p-3 backdrop-blur-3xl lite:bg-neutral-900";
 
 // @hiaaryan: The same surface for static markup, which cannot carry motion's transition.
 export const PILL = `wora-ts ${PILL_BASE}`;
@@ -23,15 +24,56 @@ export const MARKED = `${TOGGLE} after:absolute after:inset-x-0.5 after:-top-3.5
 // @hiaaryan: The one surface that pops open, and how: every menu and panel grows from where
 // it was opened and fades, quickly, on the same curve.
 export const POPUP =
-  "flex origin-(--transform-origin) flex-col rounded-3xl border-b-2 border-foreground/10 bg-neutral-900 transition-[scale,opacity] duration-200 ease-out outline-none data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0";
+  "relative flex origin-(--transform-origin) flex-col rounded-3xl border-b-2 border-foreground/10 bg-neutral-900 transition-[scale,opacity] duration-200 ease-out outline-none data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0";
 
 // @hiaaryan: A menu and one of its rows, the same wherever one opens.
 export const MENU = `${POPUP} max-h-[50vh] min-w-56 overflow-y-auto p-1.5`;
 
 export const MENU_ITEM =
-  "wora-ts flex cursor-pointer items-center justify-between gap-6 rounded-2xl px-3 py-2 text-xs text-foreground/70 outline-none data-highlighted:bg-foreground/10 data-highlighted:text-foreground";
+  "wora-ts relative flex cursor-pointer items-center justify-between gap-6 rounded-2xl px-3 py-2.5 text-xs text-foreground/70 outline-none data-highlighted:text-foreground";
 
 export const MENU_RULE = "mx-3 my-1.5 h-px shrink-0 bg-foreground/10";
+
+// @hiaaryan: The one highlight a menu's rows share, put first in it. It slides to whichever
+// row is highlighted, by pointer or by key, and fades only where none is.
+export function Glide() {
+  const ref = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    const bar = ref.current;
+    const menu = bar?.parentElement;
+    if (!bar || !menu) return;
+
+    const follow = () => {
+      const row = menu.querySelector<HTMLElement>("[data-highlighted]");
+      // @hiaaryan: From nowhere it arrives in place: only a move between rows is a slide.
+      const arriving = row && bar.style.opacity !== "1";
+      bar.style.transitionProperty = arriving ? "opacity" : "";
+
+      if (row) {
+        bar.style.translate = `${row.offsetLeft}px ${row.offsetTop}px`;
+        bar.style.width = `${row.offsetWidth}px`;
+        bar.style.height = `${row.offsetHeight}px`;
+      }
+      bar.style.opacity = row ? "1" : "0";
+    };
+
+    const watch = new MutationObserver(follow);
+    watch.observe(menu, {
+      subtree: true,
+      attributeFilter: ["data-highlighted"],
+    });
+    return () => watch.disconnect();
+  }, []);
+
+  return (
+    <span
+      ref={ref}
+      aria-hidden
+      className="pointer-events-none absolute top-0 left-0 rounded-2xl bg-foreground/10 opacity-0 transition-[translate,width,height,opacity] duration-200 ease-out"
+    />
+  );
+}
 
 export function Pill({
   className,

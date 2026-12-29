@@ -69,7 +69,7 @@ export function CommandInput({
           FIELD,
           // @hiaaryan: The bare `70%` is a colour hint: black lingers, then eases away.
           "bg-[linear-gradient(to_bottom,var(--background),70%,color-mix(in_oklab,var(--foreground)_10%,transparent))]",
-          "backdrop-blur-md placeholder:text-foreground/50",
+          "backdrop-blur-md placeholder:text-foreground/50 lite:bg-neutral-900",
           className,
         )}
       />
@@ -89,7 +89,7 @@ export function CommandList({
     <div
       className={cn(
         // @hiaaryan: The height the stack's offset is calculated from; it must not vary.
-        "flex h-(--cmdk-card) w-full flex-col rounded-[38px] border-b-2 border-foreground/10 bg-background/25 shadow-[0_24px_80px] shadow-background backdrop-blur-lg",
+        "flex h-(--cmdk-card) w-full flex-col rounded-[38px] border-b-2 border-foreground/10 bg-background/25 shadow-[0_24px_80px] shadow-background backdrop-blur-lg lite:bg-neutral-900",
         className,
       )}
     >

@@ -449,6 +449,8 @@ pub(crate) struct Signal {
     rate: u32,
     exclusive: bool,
     gain: f32,
+    // @hiaaryan: Whether the track has a level to play at, by its tags or by its measure.
+    replaygain: bool,
     volume: f32,
     equalised: bool,
     // @hiaaryan: The device is wora's alone, runs at the file's rate, and nothing is changed.
@@ -714,8 +716,9 @@ impl Deck {
         let chosen = self.device.as_ref().and_then(|id| host.device_by_id(id));
         let device = chosen.or_else(|| host.default_output_device())?;
 
+        let level = crate::library::gain(path);
         let gain = if REPLAYGAIN.load(Ordering::Relaxed) {
-            crate::library::gain(path)
+            level
         } else {
             1.0
         };
@@ -728,6 +731,7 @@ impl Deck {
             rate: rate.get(),
             exclusive,
             gain,
+            replaygain: level != 1.0,
             volume,
             equalised,
             perfect: exclusive

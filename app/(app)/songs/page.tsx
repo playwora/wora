@@ -1,5 +1,6 @@
 "use client";
 
+import { motion } from "motion/react";
 import { useMemo } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
@@ -7,6 +8,7 @@ import { TrackList } from "@/components/layout/track-list";
 import { Notice, PAGE } from "@/components/ui/notice";
 import { getAllSongs, type LibrarySong } from "@/lib/db/queries";
 import { useLoad } from "@/lib/load";
+import { arrive } from "@/lib/motion";
 import { convertTime } from "@/lib/utils";
 
 // @hiaaryan: Hoisted, so an unloaded list is the same array every render.
@@ -28,7 +30,9 @@ export default function Songs() {
         subtitle={`${songs.length} songs · ${convertTime(total)}`}
       />
 
-      <TrackList songs={songs} />
+      <motion.div {...arrive(loaded !== undefined)}>
+        <TrackList songs={songs} />
+      </motion.div>
 
       {/* @hiaaryan: Only once read: before that, none is not yet known to be none. */}
       {loaded?.length === 0 ? (

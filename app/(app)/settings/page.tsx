@@ -11,11 +11,13 @@ import { useState } from "react";
 import { CHIP, PageHeader } from "@/components/layout/page-header";
 import { LABEL } from "@/components/ui/axis";
 import { Progress } from "@/components/ui/progress";
+import { Switch } from "@/components/ui/switch";
 import {
   countSongsUnder,
   getLibraryFolders,
   setLibraryFolders,
 } from "@/lib/db/queries";
+import { setLite, useLite } from "@/lib/effects";
 import { useLoad } from "@/lib/load";
 import { log } from "@/lib/logger";
 import { BLUR_SWAP, REVEAL_ON_MOUNT, revealTiming } from "@/lib/motion";
@@ -155,12 +157,41 @@ function Folders() {
   );
 }
 
+// @hiaaryan: How much the app asks of the graphics card. The words are the switch's label,
+// so the row turns it; a button, as Base UI asks of a switch labelled from beside it.
+function Effects() {
+  const lite = useLite();
+
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className={cn(LABEL, "px-4 text-amber-500")}>Effects</h2>
+      <div className="flex items-center gap-4 rounded-2xl p-4 hover:bg-foreground/5">
+        <label htmlFor="lite" className="w-full cursor-pointer">
+          <p className="text-xs">Reduced effects</p>
+          <p className="mt-1 text-xs opacity-50">
+            No blur behind panels or in reveals, for a system that draws it
+            slowly.
+          </p>
+        </label>
+        <Switch
+          id="lite"
+          nativeButton
+          render={<button type="button" aria-label="Reduced effects" />}
+          checked={lite}
+          onCheckedChange={setLite}
+        />
+      </div>
+    </section>
+  );
+}
+
 // @hiaaryan: A section for each thing that can be set, one under another.
 export default function Settings() {
   return (
     <div className="flex w-full flex-col gap-12">
       <PageHeader title="Settings" subtitle={`Wora ${version}`} />
       <Folders />
+      <Effects />
     </div>
   );
 }

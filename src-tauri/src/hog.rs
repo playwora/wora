@@ -1,13 +1,16 @@
 // @hiaaryan: macOS "hog mode": while one is held, no other app can play to the device. rodio
-// and cpal never ask for it; Linux's raw devices and Windows' exclusive streams need no call.
+// and cpal never ask for it. Elsewhere a hold is only ever recognised, never taken.
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) struct Hog(u32);
 
+// @hiaaryan: Off macOS there is nothing to ask for. A raw ALSA device, `hw:`, is one
+// program's by nature and counts as held; a sound server or a shared stream never does.
 #[cfg(not(target_os = "macos"))]
 impl Hog {
-    pub(crate) fn take(_: &rodio::Device) -> Option<Self> {
-        None
+    pub(crate) fn take(device: &rodio::Device) -> Option<Self> {
+        let id = rodio::DeviceTrait::id(device).ok()?;
+        id.id().starts_with("hw:").then_some(Self(0))
     }
 }
 

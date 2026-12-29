@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 import { memo } from "react";
 
 import { Cover } from "@/components/ui/cover";
-import { REVEAL, REVEAL_ON_MOUNT, revealTiming } from "@/lib/motion";
+import { REVEAL_ON_MOUNT, revealTiming } from "@/lib/motion";
 import { cn, convertTime } from "@/lib/utils";
 
 // @hiaaryan: Past this the stagger stops growing, or a long list crawls in.
@@ -35,7 +35,8 @@ export const TrackRow = memo(function TrackRow({
   number?: number | null;
   // @hiaaryan: Said in place of the length, where a list is about something else.
   note?: string;
-  // @hiaaryan: An album fits on screen and reveals on mount; a library reveals each row as it scrolls in.
+  // @hiaaryan: An album fits on screen and reveals on mount; a library's rows scroll by, and
+  // are simply there.
   onScroll?: boolean;
 }) {
   const withCover = cover !== undefined;
@@ -43,10 +44,8 @@ export const TrackRow = memo(function TrackRow({
   return (
     <motion.button
       type="button"
-      {...(onScroll ? REVEAL : REVEAL_ON_MOUNT)}
-      transition={revealTiming(
-        onScroll ? 0 : Math.min(index, MAX_STAGGER) * 0.04,
-      )}
+      {...(onScroll ? null : REVEAL_ON_MOUNT)}
+      transition={revealTiming(Math.min(index, MAX_STAGGER) * 0.04)}
       onClick={() => onSelect(index)}
       // @hiaaryan: How the list's menu tells which row it was opened on.
       data-index={index}

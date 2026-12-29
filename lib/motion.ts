@@ -1,11 +1,3 @@
-// @hiaaryan: The scroll-into-view reveal, shared so the grid and album page can't drift apart.
-export const REVEAL = {
-  initial: { opacity: 0, filter: "blur(14px)", y: 14 },
-  whileInView: { opacity: 1, filter: "blur(0px)", y: 0 },
-  // @hiaaryan: Re-runs each time a row re-enters, so scrolling back up animates too.
-  viewport: { once: false, amount: 0.15 },
-};
-
 const REVEAL_DURATION = 0.75;
 
 // @hiaaryan: `--ease-out` from globals.css, in the tuple form motion wants.
@@ -18,11 +10,21 @@ export const revealTiming = (delay = 0) => ({
   ease: EASE_OUT,
 });
 
-// @hiaaryan: The same reveal on mount, for short lists where scroll-triggering risks re-firing.
+// @hiaaryan: How content arrives on mount: from a blur, faded and a little low. Nothing
+// reveals on scroll; a long list's rows are simply there.
 export const REVEAL_ON_MOUNT = {
-  initial: REVEAL.initial,
-  animate: REVEAL.whileInView,
+  initial: { opacity: 0, filter: "blur(14px)", y: 14 },
+  animate: { opacity: 1, filter: "blur(0px)", y: 0 },
 };
+
+// @hiaaryan: A whole scrolling list, arriving once it is read: faded and a little low. No
+// blur: a filter left on the list would hold every row of it in one surface.
+const AWAY = { opacity: 0, y: 14 };
+export const arrive = (ready: boolean) => ({
+  initial: AWAY,
+  animate: ready ? { opacity: 1, y: 0 } : AWAY,
+  transition: revealTiming(),
+});
 
 // @hiaaryan: Content swapping out for other content: blur, fade and a small lift.
 export const BLUR_SWAP = {

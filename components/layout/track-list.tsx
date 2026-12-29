@@ -11,8 +11,8 @@ import { useWindowedRange } from "@/lib/windowing";
 // @hiaaryan: Rows kept mounted beyond each edge, so one is never built or dropped in view.
 const OVERSCAN = 8;
 
-// @hiaaryan: A list of any length: only the rows near the window are mounted, and each
-// reveals as it scrolls in. Memoised, so a page re-rendering around it leaves it be.
+// @hiaaryan: A list of any length: only the rows near the window are mounted. Memoised, so
+// a page re-rendering around it leaves it be.
 export const TrackList = memo(function TrackList({
   songs,
 }: {

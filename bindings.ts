@@ -135,6 +135,7 @@ export type Signal = {
 	rate: number,
 	exclusive: boolean,
 	gain: number | null,
+	replaygain: boolean,
 	volume: number | null,
 	equalised: boolean,
 	perfect: boolean,

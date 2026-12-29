@@ -2,6 +2,9 @@
 @import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
+/* @hiaaryan: Reduced effects, set on the root by `useLite`: what a blurred surface wears in
+   place of its blur. */
+@custom-variant lite (&:is([data-lite] *));
 
 @theme inline {
   --color-background: var(--background);
@@ -156,6 +159,17 @@ body {
   50% {
     opacity: 1;
   }
+}
+
+/* @hiaaryan: With reduced effects nothing blurs what is behind it, and nothing blurs itself
+   by an inline style, which is how motion does it. Important, to win over both. */
+[data-lite] * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+[data-lite] [style*="blur("] {
+  filter: none !important;
 }
 
 /* @hiaaryan: Gold lettering with a glow, and a paler copy over it shown through a band that

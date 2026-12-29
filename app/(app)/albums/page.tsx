@@ -1,5 +1,6 @@
 "use client";
 
+import { motion } from "motion/react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -8,6 +9,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Notice, PAGE } from "@/components/ui/notice";
 import { type Album, getAlbums } from "@/lib/db/queries";
 import { useLoad } from "@/lib/load";
+import { arrive } from "@/lib/motion";
 import { artSrc } from "@/lib/utils";
 import { useWindowedRange } from "@/lib/windowing";
 
@@ -110,8 +112,9 @@ export default function Home() {
       />
 
       {/* @hiaaryan: Padding, not spacer cells: padding adds no grid gaps of its own. */}
-      <div
+      <motion.div
         ref={grid}
+        {...arrive(loaded !== undefined)}
         className="grid w-full grid-cols-5 gap-10"
         style={{
           paddingTop: (windowed ? range.start : 0) * pitch,
@@ -121,7 +124,7 @@ export default function Home() {
         {shown.map((album) => (
           <AlbumTile key={album.id} album={album} onOpen={open} />
         ))}
-      </div>
+      </motion.div>
 
       {/* @hiaaryan: Only once read: before that, none is not yet known to be none. */}
       {loaded?.length === 0 ? (
