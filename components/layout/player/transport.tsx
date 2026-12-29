@@ -37,7 +37,7 @@ export function Transport({
           type="button"
           aria-label="Open full screen"
           onClick={onExpand}
-          className="wora-ts relative size-11 shrink-0 cursor-pointer hover:origin-bottom-right hover:scale-200"
+          className="wora-ts relative size-11 shrink-0 origin-bottom-right cursor-pointer hover:scale-200"
         >
           <Image src={artSrc(cover)} alt="" fill className="rounded-xl" />
         </button>

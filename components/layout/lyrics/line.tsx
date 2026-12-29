@@ -3,6 +3,7 @@
 import { memo, useMemo } from "react";
 
 import { useClock } from "@/lib/clock";
+import { SLIDE_EASE, SLIDE_MS, STAGGER_MS } from "@/lib/free-scroll";
 import { cn } from "@/lib/utils";
 
 import type { LineProps, WordProps } from "./types";
@@ -74,48 +75,41 @@ export const Line = memo(function Line({
 }: LineProps) {
   const distance = Math.abs(effectiveActiveIndex - index);
 
-  const lineStyle: React.CSSProperties = useMemo(
-    () => ({
-      // @hiaaryan: `--y` is the list's shared offset, set on the container by the view.
-      transform: "translateY(var(--y, 0px)) translateZ(0)",
-      transitionProperty: "transform",
-      transitionDuration: shouldAnimateTransform ? "1200ms" : "0ms",
-      transitionDelay: shouldAnimateTransform ? `${distance * 60}ms` : "0ms",
-      transitionTimingFunction: "cubic-bezier(0.25, 0.4, 0.25, 1)",
-      willChange: shouldAnimateTransform ? "transform" : "auto",
-    }),
-    [distance, shouldAnimateTransform],
-  );
+  const glide = shouldAnimateTransform;
 
-  const textStyle: React.CSSProperties = useMemo(
-    () => ({
-      opacity: isActive ? 1 : 0.4,
-      transform: `scale(${isActive ? 1 : 0.95}) translateZ(0)`,
-      filter: isUserScrolling || isActive ? "blur(0px)" : "blur(2px)",
-      // @hiaaryan: `--lyric-rest` rides the same 800ms, or the word mask cuts in on the frame the
-      // line lights.
-      transitionProperty: "opacity, transform, filter, color, --lyric-rest",
-      transitionDuration: "800ms",
-      transitionTimingFunction: "cubic-bezier(0.25, 0.1, 0.25, 1)",
-      willChange: isActive ? "opacity, transform" : "auto",
-    }),
-    [isActive, isUserScrolling],
-  );
+  const lineStyle: React.CSSProperties = {
+    // @hiaaryan: `--y` is the list's shared offset, set on the container by the view.
+    transform: "translateY(var(--y, 0px)) translateZ(0)",
+    // @hiaaryan: One shorthand, delay and all: React warns of a longhand set beside it.
+    transition: glide
+      ? `transform ${SLIDE_MS}ms ${SLIDE_EASE} ${distance * STAGGER_MS}ms`
+      : "none",
+    willChange: glide ? "transform" : "auto",
+  };
+
+  const textStyle: React.CSSProperties = {
+    opacity: isActive ? 1 : 0.4,
+    transform: `scale(${isActive ? 1 : 0.95}) translateZ(0)`,
+    filter: isUserScrolling || isActive ? "blur(0px)" : "blur(2px)",
+    // @hiaaryan: `--lyric-rest` rides the same 800ms, or the word mask cuts in on the frame the
+    // line lights.
+    transitionProperty: "opacity, transform, filter, color, --lyric-rest",
+    transitionDuration: "800ms",
+    transitionTimingFunction: "cubic-bezier(0.25, 0.1, 0.25, 1)",
+    willChange: isActive ? "opacity, transform" : "auto",
+  };
 
   // @hiaaryan: A caption never reaches full strength; with timed words it turns white while
   // active.
-  const [aboveStyle, belowStyle] = useMemo(
-    () =>
-      [isActive ? 0.8 : 0.4, isActive ? 0.7 : 0.3].map(
-        (opacity): React.CSSProperties => ({
-          opacity,
-          transitionProperty: "opacity, color",
-          transitionDuration: "500ms",
-          transitionTimingFunction: "cubic-bezier(0.25, 0.1, 0.25, 1)",
-        }),
-      ),
-    [isActive],
-  );
+  const [aboveStyle, belowStyle] = [
+    isActive ? 0.8 : 0.4,
+    isActive ? 0.7 : 0.3,
+  ].map((opacity): React.CSSProperties => ({
+    opacity,
+    transitionProperty: "opacity, color",
+    transitionDuration: "500ms",
+    transitionTimingFunction: "cubic-bezier(0.25, 0.1, 0.25, 1)",
+  }));
 
   return (
     <div ref={lyricRef} className="w-full" style={lineStyle}>

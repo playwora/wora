@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 
 import TitleBar from "@/components/layout/title-bar";
 import { Veil } from "@/components/ui/veil";
-import { useLite } from "@/lib/effects";
 
 import "./globals.css";
 
@@ -28,10 +27,9 @@ export default function RootLayout({
   const path = usePathname();
   const splash = path === "/splash";
   const bare = splash || path === "/visuals" || path === "/info";
-  const lite = useLite();
 
   return (
-    <html lang="en" className="dark relative" data-lite={lite || undefined}>
+    <html lang="en" className="relative">
       <body
         className={`${mavenPro.variable} ${jetBrainsMono.variable} ${splash ? "bg-transparent" : "bg-background"} overflow-hidden antialiased select-none`}
       >

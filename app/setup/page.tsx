@@ -13,15 +13,15 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Mark } from "@/components/ui/mark";
-import { Progress } from "@/components/ui/progress";
+import { Syncing } from "@/components/ui/progress";
 import { setLibraryFolders } from "@/lib/db/queries";
 import { log } from "@/lib/logger";
-import { BLUR_SWAP } from "@/lib/motion";
 import { wholePercent } from "@/lib/progress";
 import { follow } from "@/lib/scan";
 import { cn } from "@/lib/utils";
 
 // @hiaaryan: Read once, out here: a render has to give the same answer every time it runs.
+// The page is built ahead of time, so the year in it may be last year's: see the span.
 const YEAR = new Date().getFullYear();
 
 export default function Page() {
@@ -93,21 +93,15 @@ export default function Page() {
         </Button>
       </div>
       <AnimatePresence>
-        {isLoading && (
-          <motion.div
-            {...BLUR_SWAP}
-            className="absolute bottom-6 left-8 flex w-64 items-center gap-4 text-xs"
-          >
-            <span className="text-nowrap opacity-50">
-              Synchronizing Library
-            </span>
-            <Progress className="w-full" value={progress} />
-          </motion.div>
-        )}
+        {isLoading ? (
+          <Syncing value={progress} className="absolute bottom-6 left-8" />
+        ) : null}
       </AnimatePresence>
       <div className="absolute right-8 bottom-6 flex items-center gap-2">
         <Mark className="w-4.5" />
-        <span className="text-xs opacity-50">Wora. Copyright {YEAR}.</span>
+        <span suppressHydrationWarning className="text-xs opacity-50">
+          Wora. Copyright {YEAR}.
+        </span>
       </div>
     </main>
   );

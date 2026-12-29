@@ -48,7 +48,7 @@ function Slider({
       >
         <SliderBase.Track
           className={cn(
-            "relative origin-center overflow-hidden rounded-full bg-foreground/10",
+            "relative overflow-hidden rounded-full bg-foreground/10",
             "wora-ts duration-300! will-change-transform",
             vertical
               ? "h-full w-1.5 group-hover/slider:scale-x-125 group-active/slider:scale-x-150"

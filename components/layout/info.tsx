@@ -9,7 +9,7 @@ import {
   type FileTags,
   type TrackMetadata,
 } from "@/bindings";
-import { Axis, LABEL, type Mark, percent } from "@/components/ui/axis";
+import { LABEL, type Mark, percent, Ruler } from "@/components/ui/axis";
 import { Cover } from "@/components/ui/cover";
 import { Notice } from "@/components/ui/notice";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -187,7 +187,7 @@ export function Info() {
           {/* @hiaaryan: Set as the album page sets its own title, artist and details. */}
           <div className="flex min-w-0 flex-col gap-2">
             <h1 className="truncate text-xl">
-              {tags?.title || file.path.split("/").pop()}
+              {tags?.title || file.path.split(/[\\/]/).pop()}
             </h1>
             <p className="truncate text-xs opacity-50">
               {tags?.artist || "Unknown Artist"}
@@ -217,9 +217,12 @@ export function Info() {
           </p>
         </div>
 
-        {/* @hiaaryan: The line runs on past both end ticks and fades: a rate can lie beyond. */}
-        <div className="relative mx-8 mb-10 h-px">
-          <span className="absolute -inset-x-8 inset-y-0 bg-foreground/15 mask-x-from-[calc(100%-2rem)]" />
+        {/* @hiaaryan: Every tick the file's rate has reached glows. */}
+        <Ruler
+          className="mx-8 mb-10"
+          marks={LADDER}
+          lit={Math.floor(share(file.sample_rate) * OCTAVES * PARTS) + 1}
+        >
           {/* @hiaaryan: A dot on the line at the file's rate, held half-way out when off it. */}
           <span
             className="absolute top-1/2 size-1.5 -translate-1/2 rounded-full bg-foreground"
@@ -227,13 +230,7 @@ export function Info() {
               left: `clamp(-1rem, ${percent(share(file.sample_rate))}, calc(100% + 1rem))`,
             }}
           />
-          {/* @hiaaryan: Every tick the file's rate has reached glows. */}
-          <Axis
-            side="below"
-            marks={LADDER}
-            lit={Math.floor(share(file.sample_rate) * OCTAVES * PARTS) + 1}
-          />
-        </div>
+        </Ruler>
 
         <Path
           file={file}

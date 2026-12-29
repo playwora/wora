@@ -1,8 +1,11 @@
 "use client";
 
-import { ArrowLeft01Icon, PlayIcon } from "@hugeicons-pro/core-solid-rounded";
+import {
+  AddToListIcon,
+  ArrowLeft01Icon,
+  PlayIcon,
+} from "@hugeicons-pro/core-solid-rounded";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { convertFileSrc } from "@tauri-apps/api/core";
 import { motion } from "motion/react";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -14,7 +17,7 @@ import { TrackRow } from "@/components/layout/track-row";
 import { getAlbum, getAlbumSongs, type Song } from "@/lib/db/queries";
 import { useLoad } from "@/lib/load";
 import { REVEAL_ON_MOUNT, revealTiming } from "@/lib/motion";
-import { playFrom } from "@/lib/playback";
+import { enqueue, playFrom } from "@/lib/playback";
 import { artSrc, cn, convertTime } from "@/lib/utils";
 
 // @hiaaryan: Hoisted, so an unloaded album is the same array every render.
@@ -51,7 +54,7 @@ function AlbumDetail() {
       {album?.cover ? (
         <div className="wora-dome pointer-events-none fixed inset-x-0 top-0 -z-10 aspect-3/1 overflow-hidden">
           <Image
-            src={convertFileSrc(album.cover)}
+            src={artSrc(album.cover)}
             alt=""
             aria-hidden
             fill
@@ -96,18 +99,29 @@ function AlbumDetail() {
             {songs.length} {songs.length === 1 ? "song" : "songs"} ·{" "}
             {convertTime(total)}
           </p>
-          <button
-            type="button"
-            disabled={songs.length === 0}
-            onClick={() => void playFrom(songs, 0)}
-            className={cn(
-              CHIP,
-              "mt-2 disabled:pointer-events-none disabled:opacity-40",
-            )}
-          >
-            <HugeiconsIcon icon={PlayIcon} size={14} />
-            Play
-          </button>
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              disabled={songs.length === 0}
+              onClick={() => void playFrom(songs, 0)}
+              className={CHIP}
+            >
+              <HugeiconsIcon icon={PlayIcon} size={14} />
+              Play
+            </button>
+            {/* @hiaaryan: Goes in as an album, which the queue card then shows it as. */}
+            <button
+              type="button"
+              disabled={songs.length === 0}
+              onClick={() =>
+                void enqueue(songs, album?.name ?? "Unknown Album")
+              }
+              className={CHIP}
+            >
+              <HugeiconsIcon icon={AddToListIcon} size={14} />
+              Add to queue
+            </button>
+          </div>
         </div>
       </motion.div>
 

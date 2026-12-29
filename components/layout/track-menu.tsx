@@ -66,7 +66,7 @@ export function TrackMenu({
               <Glide />
               <ContextMenu.Item
                 className={MENU_ITEM}
-                onClick={() => track.path && void enqueue(track.path)}
+                onClick={() => void enqueue([track])}
               >
                 Add to queue
               </ContextMenu.Item>

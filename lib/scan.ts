@@ -117,7 +117,7 @@ function under(path: string, folder: string) {
 }
 
 // @hiaaryan: Reads only files that are new or changed. Resolves to whether anything was different.
-export async function scan(
+async function scan(
   folders: string[],
   onProgress?: (percent: number) => void,
 ): Promise<boolean> {
@@ -173,12 +173,13 @@ export async function scan(
 }
 
 let unwatch: (() => void)[] = [];
+let watched: string[] = [];
 let timer: ReturnType<typeof setTimeout> | undefined;
 let scanning = false;
 let stale = false;
 
 // @hiaaryan: One scan at a time: a change during one marks it stale, and it runs once more.
-async function rescan(folders: string[]) {
+async function rescan() {
   if (scanning) return void (stale = true);
   scanning = true;
 
@@ -187,7 +188,7 @@ async function rescan(folders: string[]) {
 
     try {
       // @hiaaryan: Every list on screen reads the database again when it hears this.
-      if (await scan(folders)) await emit("library-change");
+      if (await scan(watched)) await emit("library-change");
     } catch (error) {
       log(`Rescan failed: ${error}`, "error");
     }
@@ -204,9 +205,13 @@ export async function follow(
 ) {
   for (const stop of unwatch.splice(0)) stop();
 
+  // @hiaaryan: A rescan still waiting was for the folders before, and would undo these.
+  clearTimeout(timer);
+  watched = folders;
+
   const changed = () => {
     clearTimeout(timer);
-    timer = setTimeout(() => void rescan(folders), QUIET);
+    timer = setTimeout(() => void rescan(), QUIET);
   };
 
   try {

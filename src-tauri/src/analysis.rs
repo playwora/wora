@@ -61,15 +61,11 @@ const CLIFF: f32 = 0.15;
 const FULL: f32 = 0.9999;
 
 pub(crate) fn all() -> Vec<(String, Analysis)> {
-    STORE.lock().map_or_else(
-        |_| Vec::new(),
-        |store| {
-            store
-                .iter()
-                .map(|(path, heard)| (path.clone(), heard.clone()))
-                .collect()
-        },
-    )
+    let all = |(path, heard): (&String, &Analysis)| (path.clone(), heard.clone());
+    STORE
+        .lock()
+        .map(|store| store.iter().map(all).collect())
+        .unwrap_or_default()
 }
 
 pub(crate) fn of(path: &str) -> Option<Analysis> {
@@ -108,9 +104,20 @@ fn save(app: &AppHandle) {
         .ok()
         .and_then(|store| serde_json::to_vec(&*store).ok());
 
+    // @hiaaryan: Written aside and swapped in: a quit half-way through would leave a file
+    // that no longer reads, and every track to be heard again.
     if let Some(written) = written {
-        logged(fs::write(file, written), "keep the analysis");
+        let aside = file.with_extension("part");
+        let kept = fs::write(&aside, written).and_then(|()| fs::rename(aside, file));
+        logged(kept, "keep the analysis");
     }
+}
+
+// @hiaaryan: The sine and cosine of each step round the circle that `listen` turns by.
+fn turns() -> Vec<(f32, f32)> {
+    (0..SIZE / 2)
+        .map(|step| (TAU * step as f32 / SIZE as f32).sin_cos())
+        .collect()
 }
 
 // @hiaaryan: The loudest each pitch gets in one reading of `SIZE` samples, kept in `most`:
@@ -190,9 +197,7 @@ fn measure(path: &str) -> Option<Analysis> {
     );
     let mut meter = EbuR128::new(channels as u32, rate, Mode::I).ok()?;
 
-    let turns: Vec<_> = (0..SIZE / 2)
-        .map(|step| (TAU * step as f32 / SIZE as f32).sin_cos())
-        .collect();
+    let turns = turns();
     let mut most = [0f32; SIZE / 2];
     let mut blocks = vec![Vec::new(); channels];
     let (mut peak, mut clipped, mut run, mut whole) = (0f32, 0, 0, true);
@@ -246,7 +251,8 @@ fn measure(path: &str) -> Option<Analysis> {
         stamp: 0.0,
         // @hiaaryan: Silence measures as minus infinity, which JSON cannot hold.
         loudness: (meter.loudness_global().ok()? as f32).max(-70.0),
-        peak,
+        // @hiaaryan: A float file can hold an infinite sample, which JSON cannot either.
+        peak: peak.min(f32::MAX),
         range: (ranges.iter().sum::<f64>() / ranges.len().max(1) as f64) as f32,
         clipped,
         cutoff: cliff(&most, rate),
@@ -338,9 +344,7 @@ mod tests {
 
     // @hiaaryan: A tone of every third pitch up to `top` hertz at 48 kHz, as one reading sees it.
     fn heard(top: f32) -> u32 {
-        let turns: Vec<_> = (0..SIZE / 2)
-            .map(|step| (TAU * step as f32 / SIZE as f32).sin_cos())
-            .collect();
+        let turns = turns();
         let mut most = [0f32; SIZE / 2];
         let tones = (top * SIZE as f32 / 48000.0) as usize / 3;
         let sound = (0..SIZE).map(|index| {

@@ -19,13 +19,13 @@ const TICK = <HugeiconsIcon icon={Tick02Icon} size={14} />;
 const [useReplayGain, setReplayGain] = saved("wora:replaygain", false);
 
 // @hiaaryan: A menu row that is on or off, and the switch only shows it: the row takes the
-// click and the key. Inset as far as the rows in the well, so every label lines up.
+// click and the key.
 function Toggle({
   children,
   ...props
 }: React.ComponentProps<typeof Menu.CheckboxItem>) {
   return (
-    <Menu.CheckboxItem className={`${ITEM} mx-1`} {...props}>
+    <Menu.CheckboxItem className={ITEM} {...props}>
       {children}
       <Switch
         checked={props.checked}
@@ -84,7 +84,7 @@ export const Output = memo(function Output({
             {/* @hiaaryan: The devices take the top of the card in a lighter shade, out to its
                 edges; the switches stand on the card below. */}
             <Menu.RadioGroup
-              className="-mx-1.5 -mt-1.5 mb-1.5 rounded-b-[1.25rem] bg-neutral-800 p-2.5"
+              className="-mx-1.5 -mt-1.5 mb-1.5 rounded-b-[1.25rem] bg-neutral-800 p-1.5"
               value={choice.device ?? ""}
               onValueChange={(device: string) =>
                 chooseOutput({ ...choice, device: device || null })

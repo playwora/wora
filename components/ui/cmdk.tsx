@@ -3,7 +3,6 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { Command } from "cmdk";
 
-import { FIELD, FieldLines } from "@/components/ui/field";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 
@@ -16,14 +15,12 @@ export function CommandDialog({
   onOpenChange,
   label,
   children,
-  shouldFilter,
   expanded = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   label: string;
   children: React.ReactNode;
-  shouldFilter?: boolean;
   expanded?: boolean;
 }) {
   return (
@@ -37,9 +34,10 @@ export function CommandDialog({
         >
           {/* @hiaaryan: One transform slides the stack: growing the card laid out every frame and
               dropped frames. */}
+          {/* @hiaaryan: Unfiltered: the results are already the database's answer to the query. */}
           <Command
             label={label}
-            shouldFilter={shouldFilter}
+            shouldFilter={false}
             className={cn(
               "flex w-full flex-col gap-2 transition-transform duration-300 ease-out",
               // @hiaaryan: Parked half the card plus the gap lower, so the field reads as centred
@@ -57,23 +55,25 @@ export function CommandDialog({
   );
 }
 
-export function CommandInput({
-  className,
-  ...props
-}: React.ComponentProps<typeof Command.Input>) {
+export function CommandInput(
+  props: React.ComponentProps<typeof Command.Input>,
+) {
   return (
     <div className="relative w-full">
       <Command.Input
         {...props}
         className={cn(
-          FIELD,
+          "h-20 w-full rounded-full px-10 text-2xl shadow-[0_24px_80px] shadow-background select-text focus:outline-none",
           // @hiaaryan: The bare `70%` is a colour hint: black lingers, then eases away.
           "bg-[linear-gradient(to_bottom,var(--background),70%,color-mix(in_oklab,var(--foreground)_10%,transparent))]",
-          "backdrop-blur-md placeholder:text-foreground/50 lite:bg-neutral-900",
-          className,
+          "backdrop-blur-md placeholder:text-foreground/50",
         )}
       />
-      <FieldLines />
+      {/* @hiaaryan: A border, so the hairlines bend with each cap, and masked, so they fade out. */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 rounded-full border border-x-transparent border-t-foreground/7 border-b-foreground/15 mask-x-from-88% mask-x-to-98%"
+      />
     </div>
   );
 }
@@ -89,7 +89,7 @@ export function CommandList({
     <div
       className={cn(
         // @hiaaryan: The height the stack's offset is calculated from; it must not vary.
-        "flex h-(--cmdk-card) w-full flex-col rounded-[38px] border-b-2 border-foreground/10 bg-background/25 shadow-[0_24px_80px] shadow-background backdrop-blur-lg lite:bg-neutral-900",
+        "flex h-(--cmdk-card) w-full flex-col rounded-[38px] border-b-2 border-foreground/10 bg-background/25 shadow-[0_24px_80px] shadow-background backdrop-blur-lg",
         className,
       )}
     >
@@ -116,17 +116,13 @@ export function CommandList({
   );
 }
 
-export function CommandGroup({
-  className,
-  ...props
-}: React.ComponentProps<typeof Command.Group>) {
+export function CommandGroup(
+  props: React.ComponentProps<typeof Command.Group>,
+) {
   return (
     <Command.Group
       {...props}
-      className={cn(
-        "w-full *:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:px-4 **:[[cmdk-group-heading]]:py-2 **:[[cmdk-group-heading]]:font-mono **:[[cmdk-group-heading]]:opacity-30",
-        className,
-      )}
+      className="w-full *:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:px-4 **:[[cmdk-group-heading]]:py-2 **:[[cmdk-group-heading]]:font-mono **:[[cmdk-group-heading]]:opacity-30"
     />
   );
 }
@@ -163,17 +159,13 @@ export function CommandTabs({
   );
 }
 
-export function CommandItem({
-  className,
-  ...props
-}: React.ComponentProps<typeof Command.Item>) {
+export function CommandItem(props: React.ComponentProps<typeof Command.Item>) {
   return (
     <Command.Item
       {...props}
       className={cn(
         "flex w-full cursor-pointer items-center gap-4 rounded-3xl px-4 py-3 outline-none",
         "data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-40 data-[selected=true]:bg-foreground/10",
-        className,
       )}
     />
   );

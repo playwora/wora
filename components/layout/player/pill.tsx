@@ -7,11 +7,9 @@ import { useEffect, useRef } from "react";
 import { BLUR_SWAP, PILL_SPRING } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
-const PILL_BASE =
-  "flex items-center justify-between gap-2 rounded-3xl border-b-2 border-foreground/10 bg-foreground/10 p-3 backdrop-blur-3xl lite:bg-neutral-900";
-
-// @hiaaryan: The same surface for static markup, which cannot carry motion's transition.
-export const PILL = `wora-ts ${PILL_BASE}`;
+// @hiaaryan: The one surface, whether static markup or a pill that motion resizes.
+export const PILL =
+  "flex items-center justify-between gap-2 rounded-3xl border-b-2 border-foreground/10 bg-foreground/10 p-3 backdrop-blur-3xl";
 
 // @hiaaryan: A button, not a bare icon: an svg can carry neither a pseudo-element nor keyboard
 // focus.
@@ -82,7 +80,7 @@ export function Pill({
   return (
     <motion.div
       transition={PILL_SPRING}
-      className={cn(PILL_BASE, className)}
+      className={cn(PILL, className)}
       {...props}
     />
   );

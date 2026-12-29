@@ -18,6 +18,29 @@ export { useRepeat, useShuffle };
 // @hiaaryan: The list the queue was last made from, which is the order shuffle is undone to.
 let source: string[] = [];
 
+// @hiaaryan: The albums queued whole, each by the tracks it brought: how the queue card
+// tells one from songs that only happen to follow one another.
+const albums: { name: string; paths: Set<string> }[] = [];
+
+// @hiaaryan: For each place in a queue, the queued album it is part of and where in it.
+// Tracks of one that are no longer side by side, as after a shuffle, are songs again.
+export function albumsIn(paths: string[]) {
+  const of = (path: string) => albums.find((album) => album.paths.has(path));
+  const places: ({ name: string; size: number; place: number } | undefined)[] =
+    [];
+
+  for (let start = 0, end = 1; start < paths.length; start = end, end++) {
+    const album = of(paths[start]);
+    while (album && of(paths[end]) === album) end++;
+
+    for (let at = start; album && end - start > 1 && at < end; at++) {
+      places[at] = { name: album.name, size: end - start, place: at - start };
+    }
+  }
+
+  return places;
+}
+
 // @hiaaryan: What follows `path`: the rest of the list, or all of the others in any order.
 // Repeating all, the list comes round to its start and ends at the track before `path`.
 function after(path: string, shuffle: boolean, repeat = repeating()) {
@@ -46,14 +69,42 @@ export async function playFrom(
   if (!path) return;
 
   source = tracks.flatMap((track) => track.path ?? []);
+  albums.length = 0;
   await commands.replace([path, ...after(path, shuffling())]);
 }
 
-// @hiaaryan: Joins the end of the queue, and of the list a shuffle is undone to.
-export async function enqueue(path: string) {
-  source.push(path);
-  await commands.append([path]);
+// @hiaaryan: Joins the end of the queue, and of the list a shuffle is undone to. Named,
+// the tracks went in as that album.
+export async function enqueue(
+  tracks: { path: string | null }[],
+  album?: string,
+) {
+  const paths = tracks.flatMap((track) => track.path ?? []);
+
+  if (album) albums.push({ name: album, paths: new Set(paths) });
+  source.push(...paths);
+  await commands.append(paths);
   await emit("queue-change");
+}
+
+// @hiaaryan: The queue as its card rearranged it, from the track sounding at `index`.
+// Tracks taken out leave the list a shuffle is undone to as well.
+export async function follow(queue: string[], index: number, gone: string[]) {
+  const paths = queue.slice(index + 1);
+
+  for (const path of gone) {
+    const at = source.lastIndexOf(path);
+    if (at !== -1) source.splice(at, 1);
+  }
+
+  // @hiaaryan: In order, the list takes the new order too, or the next repeat undoes it.
+  if (!shuffling()) {
+    const next = new Set(paths);
+    source = source.filter((path) => !next.has(path));
+    source.splice(source.indexOf(queue[index]) + 1, 0, ...paths);
+  }
+
+  await commands.upcoming(paths);
 }
 
 // @hiaaryan: What would follow the track playing, which carries on. Nothing, if it is not

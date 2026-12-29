@@ -24,7 +24,8 @@ const MIN_UPDATE_INTERVAL: Duration = Duration::from_millis(1500);
 // @hiaaryan: Discord is closed or dropped us; retry, but not hot.
 const RECONNECT_INTERVAL: Duration = Duration::from_secs(15);
 
-// @hiaaryan: Measured: the JP store matched none of Rumours, The Wall, Main Hoon Na or Rockstar; US all.
+// @hiaaryan: Measured: the JP store matched none of Rumours, The Wall, Main Hoon Na or
+// Rockstar; the US store matched all four.
 const STOREFRONT: &str = "US";
 
 // @hiaaryan: Apple's CDN encodes the size in the path, so a bigger cover costs nothing.
@@ -65,19 +66,22 @@ impl DiscordPresence {
     }
 }
 
-// @hiaaryan: The track currently being presented, plus its resolved cover.
+// @hiaaryan: The track currently being presented, and the album its cover is looked up by.
 struct Current {
     title: String,
     artist: String,
     duration: Option<Duration>,
-    image: Option<String>,
+    album: String,
+    album_artist: String,
 }
 
 // @hiaaryan: Mirrors the player so a resume can rebuild timestamps without another poll.
+// `at` is when `position` was true, as a write can come seconds after.
 struct State {
     current: Option<Current>,
     playing: bool,
     position: Duration,
+    at: Instant,
 }
 
 fn run(rx: Receiver<Presence>) {
@@ -89,16 +93,17 @@ fn run(rx: Receiver<Presence>) {
         current: None,
         playing: false,
         position: Duration::ZERO,
+        at: Instant::now(),
     };
     let mut last_sent: Option<Instant> = None;
 
     while let Ok(update) = rx.recv() {
-        apply(&mut state, &mut artwork, update);
+        apply(&mut state, update);
 
         // @hiaaryan: Fold everything already queued before touching the socket.
         loop {
             match rx.try_recv() {
-                Ok(next) => apply(&mut state, &mut artwork, next),
+                Ok(next) => apply(&mut state, next),
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return,
             }
@@ -121,7 +126,13 @@ fn run(rx: Receiver<Presence>) {
             thread::sleep(MIN_UPDATE_INTERVAL.saturating_sub(sent.elapsed()));
         }
 
-        if write(&mut client, &state).is_err() {
+        // @hiaaryan: Looked up only here: with Discord there to show it, and for the one
+        // track left after the fold. The album's name goes to Apple's search and nowhere else.
+        let shown = state.current.as_ref().filter(|_| state.playing);
+        let image =
+            shown.and_then(|track| lookup_artwork(&mut artwork, &track.album, &track.album_artist));
+
+        if write(&mut client, &state, image.as_deref()).is_err() {
             connected = false;
             last_connect_attempt = Some(Instant::now());
             let _ = client.close();
@@ -131,7 +142,9 @@ fn run(rx: Receiver<Presence>) {
     }
 }
 
-fn apply(state: &mut State, artwork: &mut HashMap<String, Option<String>>, update: Presence) {
+fn apply(state: &mut State, update: Presence) {
+    state.at = Instant::now();
+
     match update {
         Presence::Track {
             title,
@@ -140,18 +153,17 @@ fn apply(state: &mut State, artwork: &mut HashMap<String, Option<String>>, updat
             album_artist,
             duration,
         } => {
-            // @hiaaryan: Album artist is the composer on soundtracks; fall back when untagged.
-            let searched = if album_artist.is_empty() {
-                &artist
-            } else {
-                &album_artist
-            };
-            let image = lookup_artwork(artwork, &album, searched);
             state.current = Some(Current {
+                // @hiaaryan: Album artist is the composer on soundtracks; fall back when untagged.
+                album_artist: if album_artist.is_empty() {
+                    artist.clone()
+                } else {
+                    album_artist
+                },
                 title,
                 artist,
                 duration,
-                image,
+                album,
             });
             state.playing = true;
             state.position = Duration::ZERO;
@@ -163,7 +175,11 @@ fn apply(state: &mut State, artwork: &mut HashMap<String, Option<String>>, updat
     }
 }
 
-fn write(client: &mut DiscordIpcClient, state: &State) -> Result<(), RpcError> {
+fn write(
+    client: &mut DiscordIpcClient,
+    state: &State,
+    image: Option<&str>,
+) -> Result<(), RpcError> {
     // @hiaaryan: Matches the Deno original: nothing is shown while paused.
     let Some(current) = state.current.as_ref().filter(|_| state.playing) else {
         return client.clear_activity();
@@ -174,14 +190,14 @@ fn write(client: &mut DiscordIpcClient, state: &State) -> Result<(), RpcError> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
-    let start = millis(now) - millis(state.position);
+    let start = millis(now) - millis(state.position + state.at.elapsed());
 
     let mut timestamps = Timestamps::new().start(start);
     if let Some(duration) = current.duration {
         timestamps = timestamps.end(start + millis(duration));
     }
 
-    let assets = Assets::new().large_image(current.image.as_deref().unwrap_or(FALLBACK_IMAGE));
+    let assets = Assets::new().large_image(image.unwrap_or(FALLBACK_IMAGE));
 
     let activity = Activity::new()
         .activity_type(ActivityType::Listening)
@@ -228,12 +244,14 @@ fn lookup_artwork(
         return hit.clone();
     }
 
-    let found = search_itunes(album, album_artist);
+    // @hiaaryan: A search that could not be made is not kept, and is tried again next time.
+    let found = search_itunes(album, album_artist)?;
     cache.insert(key, found.clone());
     found
 }
 
-// @hiaaryan: Lowercased, punctuation to separators; both sides run through it so "A.R. Rahman" agrees.
+// @hiaaryan: Lowercased, punctuation to separators; both sides run through it, so
+// "A.R. Rahman" agrees with itself.
 fn normalize(value: &str) -> String {
     let cleaned: String = value
         .to_lowercase()
@@ -271,8 +289,9 @@ struct SearchResult {
     artwork_url100: Option<String>,
 }
 
-// @hiaaryan: Searches albums, not songs: name and artist must match, so a same-named single cannot win.
-fn search_itunes(album: &str, album_artist: &str) -> Option<String> {
+// @hiaaryan: Searches albums, not songs: name and artist must match, so a same-named single
+// cannot win. `None` when Apple could not be asked, `Some(None)` when it has no such album.
+fn search_itunes(album: &str, album_artist: &str) -> Option<Option<String>> {
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(6))
         .build()
@@ -294,9 +313,7 @@ fn search_itunes(album: &str, album_artist: &str) -> Option<String> {
         };
 
         let found = client.get(url).send().and_then(|response| response.json());
-        let Ok(SearchResponse { results }) = found else {
-            continue;
-        };
+        let SearchResponse { results } = found.ok()?;
 
         let matched = results.iter().find(|result| {
             let name_ok = result
@@ -311,14 +328,16 @@ fn search_itunes(album: &str, album_artist: &str) -> Option<String> {
         });
 
         if let Some(result) = matched {
-            return result
-                .artwork_url100
-                .as_ref()
-                .map(|url| url.replace(ARTWORK_SMALL, ARTWORK_LARGE));
+            return Some(
+                result
+                    .artwork_url100
+                    .as_ref()
+                    .map(|url| url.replace(ARTWORK_SMALL, ARTWORK_LARGE)),
+            );
         }
     }
 
-    None
+    Some(None)
 }
 
 #[cfg(test)]

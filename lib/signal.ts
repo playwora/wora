@@ -1,29 +1,40 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
 import { commands, type Signal } from "@/bindings";
 
-// @hiaaryan: What the sound passes through now, asked each second: any window may change it,
-// and so may the device. The same answer twice is the same object, so nothing re-renders.
-export function useSignal() {
-  const [signal, setSignal] = useState<Signal | null>(null);
+let signal: Signal | null = null;
+let timer: ReturnType<typeof setInterval> | undefined;
+const listeners = new Set<() => void>();
 
-  useEffect(() => {
-    const read = async () => {
-      const answer = await commands.signal();
-      const next = answer.status === "ok" ? answer.data : null;
+// @hiaaryan: The same answer twice keeps the same object, so nothing re-renders.
+async function read() {
+  const answer = await commands.signal();
+  const next = answer.status === "ok" ? answer.data : null;
+  if (JSON.stringify(signal) === JSON.stringify(next)) return;
 
-      setSignal((last) =>
-        JSON.stringify(last) === JSON.stringify(next) ? last : next,
-      );
-    };
-
-    void read();
-    const timer = setInterval(read, 1000);
-
-    return () => clearInterval(timer);
-  }, []);
-
-  return signal;
+  signal = next;
+  listeners.forEach((listener) => listener());
 }
+
+// @hiaaryan: One poll a window, however many read it, and none while nothing does.
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  if (listeners.size === 1) timer = setInterval(read, 1000);
+  void read();
+
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size) clearInterval(timer);
+  };
+}
+
+// @hiaaryan: What the sound passes through now, asked each second: any window may change it,
+// and so may the device.
+export const useSignal = () =>
+  useSyncExternalStore(
+    subscribe,
+    () => signal,
+    () => null,
+  );

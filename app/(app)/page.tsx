@@ -6,7 +6,6 @@ import { useEffect } from "react";
 
 import { commands } from "@/bindings";
 import { migrate } from "@/lib/db/migrate";
-import { db } from "@/lib/db/proxy";
 import { getLibraryFolders } from "@/lib/db/queries";
 import { log } from "@/lib/logger";
 import { wholePercent } from "@/lib/progress";
@@ -27,7 +26,6 @@ export default function Home() {
       let destination = "/setup";
 
       try {
-        await db.run("SELECT 1");
         await migrate();
 
         // @hiaaryan: One folder still there is a library; drives that are away are waited for.

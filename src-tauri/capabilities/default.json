@@ -8,14 +8,14 @@
     "core:window:allow-set-fullscreen",
     "core:window:allow-set-focus",
     "core:webview:allow-create-webview-window",
-    "fs:default",
+    "fs:allow-read-dir",
     "fs:allow-watch",
     "fs:allow-unwatch",
     {
       "identifier": "fs:scope",
       "allow": [{ "path": "**/*" }]
     },
-    "dialog:default",
+    "dialog:allow-open",
     "sql:default",
     "sql:allow-execute"
   ]

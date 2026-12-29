@@ -127,24 +127,22 @@ function Player() {
     if (!(reading || peeked) || !file || looked.current === file) return;
     looked.current = file;
 
-    let cancelled = false;
+    // @hiaaryan: Kept unless the track moved on: closing the card must not drop the answer,
+    // as nothing would ask again.
+    const mine = () => wanted.current === file.path;
 
     (async () => {
       try {
         const found = await fetchLyrics(music, file.duration ?? 0);
-        if (!cancelled) setLyrics(found ?? null);
+        if (mine()) setLyrics(found ?? null);
       } catch (error) {
         // @hiaaryan: Cleared so reopening the card tries again, or one timeout is permanent for
         // this track.
         log(`Lyrics lookup failed: ${error}`, "error");
         if (looked.current === file) looked.current = undefined;
-        if (!cancelled) setLyrics(null);
+        if (mine()) setLyrics(null);
       }
     })();
-
-    return () => {
-      cancelled = true;
-    };
   }, [reading, peeked, file, music]);
 
   useEffect(() => {

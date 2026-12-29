@@ -11,12 +11,10 @@ import {
 } from "react";
 
 import { useClock } from "@/lib/clock";
+import { centred, useFreeScroll } from "@/lib/free-scroll";
 
 import { Line } from "./line";
 import type { ViewProps } from "./types";
-
-const centred = (container: HTMLElement, line: HTMLElement) =>
-  container.clientHeight / 2 - line.clientHeight / 2 - line.offsetTop;
 
 // @hiaaryan: Memoised: the player re-renders every second, and each pass rebuilt every line.
 export const View = memo(function View({ lyrics, onSeek, big }: ViewProps) {
@@ -24,19 +22,26 @@ export const View = memo(function View({ lyrics, onSeek, big }: ViewProps) {
   const contentRef = useRef<HTMLDivElement>(null);
   const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
 
-  const [isUserScrolling, setIsUserScrolling] = useState(false);
-  const [isResetting, setIsResetting] = useState(false);
-  // @hiaaryan: On the container as `--y`, never in state: a render per wheel event dropped frames.
-  const yOffset = useRef(0);
-  // @hiaaryan: Measured once per layout, not per event: reading layout after a style write redoes
-  // styles.
-  const bounds = useRef<number[] | null>(null);
   // @hiaaryan: The first placement after the panel appears must not slide, so mid-song opens centred.
   const [placed, setPlaced] = useState(false);
   const placeFrame = useRef(0);
 
-  const userScrollTimeoutRef = useRef<number | null>(null);
-  const touchStartRef = useRef(0);
+  const ends = useCallback(() => {
+    const container = containerRef.current;
+    const first = lineRefs.current[0];
+    const last = lineRefs.current[lyrics.length - 1];
+    if (!container || !first || !last) return null;
+
+    return [first, last].map((line) => centred(container, line));
+  }, [lyrics.length]);
+
+  const {
+    scrolling: isUserScrolling,
+    resetting: isResetting,
+    place,
+    forget,
+    handlers,
+  } = useFreeScroll(containerRef, contentRef, ends);
 
   // @hiaaryan: Every moment the view has to re-render: a line taking over.
   const boundaries = useMemo(
@@ -61,35 +66,8 @@ export const View = memo(function View({ lyrics, onSeek, big }: ViewProps) {
     return lyrics.length - 1;
   }, [lyrics, time]);
 
-  const clearUserScrollTimeout = useCallback(() => {
-    if (userScrollTimeoutRef.current !== null) {
-      window.clearTimeout(userScrollTimeoutRef.current);
-      userScrollTimeoutRef.current = null;
-    }
-  }, []);
-
-  const place = useCallback((offset: number) => {
-    yOffset.current = offset;
-    containerRef.current?.style.setProperty("--y", `${offset}px`);
-  }, []);
-
-  const scheduleReset = useCallback(() => {
-    clearUserScrollTimeout();
-
-    userScrollTimeoutRef.current = window.setTimeout(() => {
-      setIsResetting(true);
-
-      // @hiaaryan: Into the same ref: unmounting between the two would leave a timer on a dead
-      // view.
-      userScrollTimeoutRef.current = window.setTimeout(() => {
-        setIsUserScrolling(false);
-        setIsResetting(false);
-      }, 1200);
-    }, 3000);
-  }, [clearUserScrollTimeout]);
-
   const recenter = useCallback(() => {
-    bounds.current = null;
+    forget();
 
     if (isUserScrolling && !isResetting) return;
 
@@ -111,7 +89,14 @@ export const View = memo(function View({ lyrics, onSeek, big }: ViewProps) {
     // @hiaaryan: Only after a real placement painted; the passes above bail before the lines exist.
     cancelAnimationFrame(placeFrame.current);
     placeFrame.current = requestAnimationFrame(() => setPlaced(true));
-  }, [activeLineIndex, lyrics.length, isUserScrolling, isResetting, place]);
+  }, [
+    activeLineIndex,
+    lyrics.length,
+    isUserScrolling,
+    isResetting,
+    place,
+    forget,
+  ]);
 
   useEffect(() => () => cancelAnimationFrame(placeFrame.current), []);
 
@@ -130,48 +115,6 @@ export const View = memo(function View({ lyrics, onSeek, big }: ViewProps) {
     return () => observer.disconnect();
   }, [recenter]);
 
-  // @hiaaryan: A wheel or a finger alike. No state changes after the first event of a scroll.
-  const scrollBy = useCallback(
-    (delta: number) => {
-      const container = containerRef.current;
-      const first = lineRefs.current[0];
-      const last = lineRefs.current[lyrics.length - 1];
-      if (!container || !first || !last) return;
-
-      setIsUserScrolling(true);
-      setIsResetting(false);
-
-      bounds.current ??= [first, last]
-        .map((line) => centred(container, line))
-        .sort((a, b) => a - b);
-      const [min, max] = bounds.current;
-
-      place(Math.max(min, Math.min(max, yOffset.current + delta)));
-      scheduleReset();
-    },
-    [lyrics.length, place, scheduleReset],
-  );
-
-  const handleTouchStart = useCallback(
-    (e: React.TouchEvent<HTMLDivElement>) => {
-      touchStartRef.current = e.touches[0]?.clientY ?? 0;
-      setIsResetting(false);
-      clearUserScrollTimeout();
-    },
-    [clearUserScrollTimeout],
-  );
-
-  const handleTouchMove = useCallback(
-    (e: React.TouchEvent<HTMLDivElement>) => {
-      const currentY = e.touches[0]?.clientY ?? 0;
-      scrollBy(currentY - touchStartRef.current);
-      touchStartRef.current = currentY;
-    },
-    [scrollBy],
-  );
-
-  useEffect(() => clearUserScrollTimeout, [clearUserScrollTimeout]);
-
   const effectiveActiveIndex = activeLineIndex === -1 ? 0 : activeLineIndex;
   const shouldAnimateTransform = placed && (!isUserScrolling || isResetting);
 
@@ -183,9 +126,7 @@ export const View = memo(function View({ lyrics, onSeek, big }: ViewProps) {
       <div
         ref={containerRef}
         className="relative flex h-full w-full max-w-4xl flex-col items-center overflow-hidden px-6 group-data-big/lyrics:max-w-none"
-        onWheel={(e) => scrollBy(-e.deltaY)}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
+        {...handlers}
       >
         <div
           ref={contentRef}

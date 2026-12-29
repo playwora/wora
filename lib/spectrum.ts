@@ -3,6 +3,9 @@ export const SIZE = 4096;
 
 const HALF = SIZE / 2;
 
+// @hiaaryan: Treble that ends under this many hertz is an encoder's doing, not the music's.
+export const LOSSY = 19500;
+
 // @hiaaryan: The loudness that counts as none, in decibels below full scale.
 export const FLOOR = -90;
 

@@ -97,6 +97,8 @@ export function Search() {
       openSearch();
     };
 
+    // @hiaaryan: In a field too, the palette's own included, or the find bar opens from there.
+    hotkeys.filter = () => true;
     hotkeys("ctrl+f,command+f", summon);
 
     return () => hotkeys.unbind("ctrl+f,command+f", summon);
@@ -124,7 +126,6 @@ export function Search() {
     <CommandDialog
       open={isOpen}
       label="Search your library"
-      shouldFilter={false}
       expanded={!!typed}
       onOpenChange={(next) => {
         setOpen(next);

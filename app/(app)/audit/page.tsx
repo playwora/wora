@@ -8,7 +8,7 @@ import { useMemo, useState } from "react";
 import { type Analysis, commands } from "@/bindings";
 import { CHIP, PageHeader } from "@/components/layout/page-header";
 import { TrackList } from "@/components/layout/track-list";
-import { Axis, LABEL, ladder, type Mark, percent } from "@/components/ui/axis";
+import { LABEL, ladder, percent, Ruler } from "@/components/ui/axis";
 import { Mark as Logo } from "@/components/ui/mark";
 import { Notice, PAGE } from "@/components/ui/notice";
 import {
@@ -19,10 +19,8 @@ import {
 import { useTauriEvent } from "@/lib/events";
 import { useLoad } from "@/lib/load";
 import { REVEAL_ON_MOUNT, revealTiming } from "@/lib/motion";
+import { LOSSY } from "@/lib/spectrum";
 import { cn } from "@/lib/utils";
-
-// @hiaaryan: Treble that ends under this is an encoder's doing, as the scope judges it too.
-const LOSSY = 19500;
 
 const kilohertz = (rate: number) => `${rate / 1000} kHz`;
 
@@ -98,16 +96,6 @@ function read(heard: [string, Analysis][], songs: LibrarySong[]) {
         }),
     ),
   };
-}
-
-// @hiaaryan: The line every figure here stands on. It runs on past both end ticks and fades.
-function Ruler({ marks, lit }: { marks: Mark[]; lit?: number }) {
-  return (
-    <div className="relative h-px">
-      <span className="absolute -inset-x-8 inset-y-0 bg-foreground/15 mask-x-from-[calc(100%-2rem)]" />
-      <Axis side="below" marks={marks} lit={lit} />
-    </div>
-  );
 }
 
 // @hiaaryan: How the library spreads over one figure: a stem on each tick of the ruler, as

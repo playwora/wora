@@ -41,20 +41,20 @@ export const TrackRow = memo(function TrackRow({
 }) {
   const withCover = cover !== undefined;
 
-  return (
-    <motion.button
-      type="button"
-      {...(onScroll ? null : REVEAL_ON_MOUNT)}
-      transition={revealTiming(Math.min(index, MAX_STAGGER) * 0.04)}
-      onClick={() => onSelect(index)}
-      // @hiaaryan: How the list's menu tells which row it was opened on.
-      data-index={index}
-      className={cn(
-        "flex w-full cursor-pointer items-center gap-4 rounded-2xl p-4 text-left hover:bg-foreground/5 data-menu:bg-foreground/5",
-        // @hiaaryan: `shrink-0` so a flex parent cannot squash it out of step with the spacers.
-        onScroll && "h-18 shrink-0",
-      )}
-    >
+  const row = {
+    type: "button",
+    onClick: () => onSelect(index),
+    // @hiaaryan: How the list's menu tells which row it was opened on.
+    "data-index": index,
+    className: cn(
+      "flex w-full cursor-pointer items-center gap-4 rounded-2xl p-4 text-left hover:bg-foreground/5 data-menu:bg-foreground/5",
+      // @hiaaryan: `shrink-0` so a flex parent cannot squash it out of step with the spacers.
+      onScroll && "h-18 shrink-0",
+    ),
+  } as const;
+
+  const inside = (
+    <>
       {withCover ? (
         <Cover src={cover} className="size-10 rounded-lg" />
       ) : (
@@ -71,6 +71,20 @@ export const TrackRow = memo(function TrackRow({
       <p className="shrink-0 font-mono text-xs text-foreground/50">
         {note ?? convertTime(duration)}
       </p>
+    </>
+  );
+
+  // @hiaaryan: A plain button where rows scroll by: motion sets up each one it mounts, and
+  // a windowed list mounts them at every step.
+  return onScroll ? (
+    <button {...row}>{inside}</button>
+  ) : (
+    <motion.button
+      {...row}
+      {...REVEAL_ON_MOUNT}
+      transition={revealTiming(Math.min(index, MAX_STAGGER) * 0.04)}
+    >
+      {inside}
     </motion.button>
   );
 });

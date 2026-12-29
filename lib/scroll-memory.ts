@@ -28,6 +28,10 @@ export function useScrollMemory() {
 
     restore();
 
+    // @hiaaryan: A page now too short to reach it never would: the first scroll by hand ends it.
+    const settle = () => void (restored = true);
+    element.addEventListener("wheel", settle, { passive: true, once: true });
+
     const observer = new ResizeObserver(restore);
     observer.observe(element);
     if (element.firstElementChild) observer.observe(element.firstElementChild);
@@ -39,6 +43,7 @@ export function useScrollMemory() {
     return () => {
       observer.disconnect();
       element.removeEventListener("scroll", remember);
+      element.removeEventListener("wheel", settle);
     };
   }, [pathname]);
 

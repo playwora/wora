@@ -16,6 +16,7 @@ export const commands = {
 	volume: (level: number | null, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("volume", { level }, options)),
 	next: (options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("next", undefined, options)),
 	previous: (options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("previous", undefined, options)),
+	jump: (index: number, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("jump", { index }, options)),
 	append: (paths: string[], options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("append", { paths }, options)),
 	replace: (paths: string[], options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("replace", { paths }, options)),
 	queue: (options?: InvokeOptions) => typedError<QueueSnapshot, string>(__TAURI_INVOKE("queue", undefined, options)),

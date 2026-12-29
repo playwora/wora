@@ -34,9 +34,12 @@ mod coreaudio {
         }
     }
 
-    // @hiaaryan: The owner is a process id; -1 is nobody. `false` when the system refuses.
+    // @hiaaryan: The owner is a process id; -1 is nobody. Asking only flips ours on or off and
+    // never takes it from another app, so `true` is the owner coming back as the one asked for.
     fn own(device: u32, owner: i32) -> bool {
-        // @hiaaryan: SAFETY: the property is one `pid_t`, the size passed and the value pointed at.
+        let mut now = owner;
+        // @hiaaryan: SAFETY: the property is one `pid_t`, the size passed, and the system
+        // writes the owner it ends up with back into the same value.
         let status = unsafe {
             AudioObjectSetPropertyData(
                 device,
@@ -44,11 +47,11 @@ mod coreaudio {
                 0,
                 null(),
                 size_of::<i32>() as u32,
-                NonNull::from(&owner).cast(),
+                NonNull::from(&mut now).cast(),
             )
         };
 
-        status == 0
+        status == 0 && now == owner
     }
 
     impl Hog {

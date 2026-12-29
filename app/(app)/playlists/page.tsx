@@ -103,10 +103,7 @@ function Playlists() {
           type="button"
           disabled={songs.length === 0}
           onClick={() => void playFrom(songs, 0)}
-          className={cn(
-            CHIP,
-            "disabled:pointer-events-none disabled:opacity-40",
-          )}
+          className={CHIP}
         >
           <HugeiconsIcon icon={PlayIcon} size={14} />
           Play

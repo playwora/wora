@@ -10,17 +10,15 @@ import { useState } from "react";
 
 import { CHIP, PageHeader } from "@/components/layout/page-header";
 import { LABEL } from "@/components/ui/axis";
-import { Progress } from "@/components/ui/progress";
-import { Switch } from "@/components/ui/switch";
+import { Syncing } from "@/components/ui/progress";
 import {
   countSongsUnder,
   getLibraryFolders,
   setLibraryFolders,
 } from "@/lib/db/queries";
-import { setLite, useLite } from "@/lib/effects";
 import { useLoad } from "@/lib/load";
 import { log } from "@/lib/logger";
-import { BLUR_SWAP, REVEAL_ON_MOUNT, revealTiming } from "@/lib/motion";
+import { REVEAL_ON_MOUNT, revealTiming } from "@/lib/motion";
 import { wholePercent } from "@/lib/progress";
 import { follow, reachable } from "@/lib/scan";
 import { cn } from "@/lib/utils";
@@ -29,11 +27,11 @@ import { version } from "@/package.json";
 // @hiaaryan: Each folder with how much of the library it holds, and whether it is there now.
 const load = async () =>
   Promise.all(
-    (await getLibraryFolders()).map(async (path) => ({
-      path,
-      songs: await countSongsUnder(path),
-      here: await reachable(path),
-    })),
+    (await getLibraryFolders()).map(async (path) => {
+      const both = [countSongsUnder(path), reachable(path)] as const;
+      const [songs, here] = await Promise.all(both);
+      return { path, songs, here };
+    }),
   );
 
 type Folder = Awaited<ReturnType<typeof load>>[number];
@@ -70,7 +68,7 @@ function Folders() {
 
   return (
     <section className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-6 px-4">
+      <div className="flex items-center gap-6 px-4">
         <h2 className={cn(LABEL, "text-amber-500")}>Music folders</h2>
         <p className={cn(LABEL, "ml-auto text-foreground/30")}>
           {folders.length} folders · {songs} songs
@@ -86,10 +84,7 @@ function Folders() {
             });
             if (picked) void change([...new Set([...paths, ...picked])]);
           }}
-          className={cn(
-            CHIP,
-            "disabled:pointer-events-none disabled:opacity-40",
-          )}
+          className={CHIP}
         >
           <HugeiconsIcon icon={FolderAddIcon} size={14} />
           Add folder
@@ -141,46 +136,8 @@ function Folders() {
       </div>
 
       <AnimatePresence>
-        {busy ? (
-          <motion.div
-            {...BLUR_SWAP}
-            className="flex w-64 items-center gap-4 px-4 pt-3 text-xs"
-          >
-            <span className="text-nowrap opacity-50">
-              Synchronizing Library
-            </span>
-            <Progress className="w-full" value={progress} />
-          </motion.div>
-        ) : null}
+        {busy ? <Syncing value={progress} className="px-4 pt-3" /> : null}
       </AnimatePresence>
-    </section>
-  );
-}
-
-// @hiaaryan: How much the app asks of the graphics card. The words are the switch's label,
-// so the row turns it; a button, as Base UI asks of a switch labelled from beside it.
-function Effects() {
-  const lite = useLite();
-
-  return (
-    <section className="flex flex-col gap-3">
-      <h2 className={cn(LABEL, "px-4 text-amber-500")}>Effects</h2>
-      <div className="flex items-center gap-4 rounded-2xl p-4 hover:bg-foreground/5">
-        <label htmlFor="lite" className="w-full cursor-pointer">
-          <p className="text-xs">Reduced effects</p>
-          <p className="mt-1 text-xs opacity-50">
-            No blur behind panels or in reveals, for a system that draws it
-            slowly.
-          </p>
-        </label>
-        <Switch
-          id="lite"
-          nativeButton
-          render={<button type="button" aria-label="Reduced effects" />}
-          checked={lite}
-          onCheckedChange={setLite}
-        />
-      </div>
     </section>
   );
 }
@@ -191,7 +148,6 @@ export default function Settings() {
     <div className="flex w-full flex-col gap-12">
       <PageHeader title="Settings" subtitle={`Wora ${version}`} />
       <Folders />
-      <Effects />
     </div>
   );
 }

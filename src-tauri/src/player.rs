@@ -8,7 +8,7 @@ use rodio::{
     cpal::{
         self,
         traits::{DeviceTrait, HostTrait},
-        BufferSize, DeviceId, SupportedBufferSize,
+        BufferSize, DeviceId, ErrorKind, SupportedBufferSize,
     },
     source::{EmptyCallback, SeekError},
     ChannelCount, Decoder, Device, DeviceSinkBuilder, Float, MixerDeviceSink, Player, Sample,
@@ -270,7 +270,11 @@ impl<S: Source> Tap<S> {
     // @hiaaryan: The track's turn has come: takes the decoder, unless the deck dropped it. The
     // lock is kept while it says so, so the deck sees a track as dropped or as playing.
     fn start(&mut self) {
-        if let (Some(on_start), Ok(mut held)) = (self.on_start.take(), self.held.lock()) {
+        let Some(on_start) = self.on_start.take() else {
+            return;
+        };
+
+        if let Ok(mut held) = self.held.lock() {
             self.inner = held.take();
             if self.inner.is_some() {
                 on_start();
@@ -409,6 +413,8 @@ pub(crate) enum PlayerCommand {
     Started,
     Next,
     Previous,
+    // @hiaaryan: Plays from a place in the queue, which stays as it is around it.
+    Jump(usize),
     // @hiaaryan: Which device plays, and whether it is taken for wora alone and run at each
     // track's own rate.
     Output {
@@ -418,6 +424,8 @@ pub(crate) enum PlayerCommand {
     // @hiaaryan: Everything queued at the current rate has been handed to the device. Carries
     // the batch it was queued in, so one that outlives its batch is not acted on.
     Drained(usize),
+    // @hiaaryan: The device went away under the output, which no longer asks for sound.
+    Lost,
 }
 
 // @hiaaryan: A device the sound can go to, by the id cpal will find it by again.
@@ -459,7 +467,11 @@ pub(crate) struct Signal {
 
 // @hiaaryan: The device at `rate`, in the widest format it takes there, so nothing between
 // the file and the device has to resample or narrow it. `None` when it has no such rate.
-fn tuned(device: &Device, rate: SampleRate) -> Option<MixerDeviceSink> {
+fn tuned(
+    device: &Device,
+    rate: SampleRate,
+    lost: impl FnMut(cpal::Error) + Send + 'static,
+) -> Option<MixerDeviceSink> {
     let channels = device.default_output_config().ok()?.channels();
     let config = device
         .supported_output_configs()
@@ -479,10 +491,14 @@ fn tuned(device: &Device, rate: SampleRate) -> Option<MixerDeviceSink> {
     }
 
     logged(
-        builder.open_stream(),
+        builder.with_error_callback(lost).open_stream(),
         format_args!("open the output at {rate} Hz"),
     )
 }
+
+// @hiaaryan: How many tracks wait behind the one sounding. Each keeps its file open, and a
+// long queue handed over whole would run the process out of them.
+const AHEAD: usize = 2;
 
 // @hiaaryan: Everything the audio thread owns.
 struct Deck {
@@ -512,6 +528,10 @@ struct Deck {
     // which is the only time the output may be closed.
     batch: usize,
     idle: bool,
+    // @hiaaryan: The batch whose end is already being waited for, so it is asked for once.
+    waited: Option<usize>,
+    // @hiaaryan: What ReplayGain multiplies the track sounding by, as the bits of a float.
+    gain: Arc<AtomicU32>,
     // @hiaaryan: The track a change of output picks up again mid-way. The UI is already
     // showing it, and announcing it again would send its clock back to zero.
     resumed: Option<usize>,
@@ -544,16 +564,29 @@ impl Deck {
             self.claim = device.as_ref().and_then(Hog::take);
         }
 
+        // @hiaaryan: An unplugged device stops asking for sound, and rodio would wait on it
+        // for ever. The deck is told instead, and opens whatever the system has moved to.
+        let commands = self.commands.clone();
+        let lost = move |error: cpal::Error| {
+            if error.kind() == ErrorKind::DeviceNotAvailable {
+                let _ = commands.send(PlayerCommand::Lost);
+            }
+        };
+
         self.sink = rate
             .zip(device.as_ref())
-            .and_then(|(rate, device)| tuned(device, rate))
+            .and_then(|(rate, device)| tuned(device, rate, lost.clone()))
             .or_else(|| {
                 let shared = match device {
-                    Some(device) => DeviceSinkBuilder::from_device(device)
-                        .and_then(|builder| builder.open_sink_or_fallback()),
-                    None => DeviceSinkBuilder::open_default_sink(),
+                    Some(device) => DeviceSinkBuilder::from_device(device),
+                    None => DeviceSinkBuilder::from_default_device(),
                 };
-                logged(shared, "open the audio output")
+                logged(
+                    shared.and_then(|shared| {
+                        shared.with_error_callback(lost).open_sink_or_fallback()
+                    }),
+                    "open the audio output",
+                )
             });
         self.rate = rate;
 
@@ -584,8 +617,8 @@ impl Deck {
         });
     }
 
-    // @hiaaryan: Hands rodio every queued track that plays without the output changing, each tagged
-    // to report when it starts. One at another rate waits for those to play out, then reopens.
+    // @hiaaryan: Hands rodio the next few tracks, each tagged to report when it starts. One at
+    // another rate waits for those before it to play out, and the output is then reopened.
     fn fill(&mut self) {
         // @hiaaryan: A repeated track is handed over one play at a time, or it would be forever.
         let end = match self.repeat {
@@ -593,7 +626,7 @@ impl Deck {
             _ => self.queue.len(),
         };
 
-        while self.next < end {
+        while self.next < end && self.ahead.len() < AHEAD {
             let path = self.queue[self.next].clone();
             // @hiaaryan: `try_from` sets byte length, marks it seekable, keeps gapless trimming.
             let Some(decoder) = logged(File::open(&path), format_args!("open {path}"))
@@ -607,25 +640,24 @@ impl Deck {
 
             if self.sink.is_none() || rate != self.rate {
                 if !self.idle && self.sink.is_some() {
-                    let (commands, batch) = (self.commands.clone(), self.batch);
-                    self.player.append(EmptyCallback::new(Box::new(move || {
-                        let _ = commands.send(PlayerCommand::Drained(batch));
-                    })));
-                    return;
+                    return self.drain();
                 }
 
                 self.open(rate);
             }
 
-            let (media_tx, commands, playing, index) = (
+            let (media_tx, commands, playing, level, index) = (
                 self.media_tx.clone(),
                 self.commands.clone(),
                 self.playing.clone(),
+                self.gain.clone(),
                 self.next,
             );
             let announced = self.resumed.take() != Some(index);
-            let tap = Tap::new(decoder, crate::library::gain(&path), move || {
+            let gain = crate::library::gain(&path);
+            let tap = Tap::new(decoder, gain, move || {
                 playing.store(index, Ordering::Relaxed);
+                level.store(gain.to_bits(), Ordering::Relaxed);
                 if announced {
                     let _ = media_tx.send(MediaUpdate::Track(path));
                 }
@@ -641,28 +673,43 @@ impl Deck {
             self.idle = false;
             self.next += 1;
         }
-    }
 
-    // @hiaaryan: A track held back for its rate is waiting on the ones before it, and the
-    // rest of the queue on that track; filling again would only queue a second wait.
-    fn push(&mut self, paths: impl IntoIterator<Item = String>) {
-        let held = self.next < self.queue.len();
-        self.queue.extend(paths);
-
-        if !held && self.repeat != Repeat::One {
-            self.fill();
+        // @hiaaryan: The end of the queue is waited out too, to say that the sound has stopped.
+        if self.next == self.queue.len() && self.repeat == Repeat::Off && !self.idle {
+            self.drain();
         }
     }
 
-    // @hiaaryan: Hands rodio what a repeat puts behind the track sounding: itself, or behind
-    // the last track the whole queue again.
-    fn wrap(&mut self) {
-        let (index, tracks) = (self.playing.load(Ordering::Relaxed), self.queue.len());
+    // @hiaaryan: Asks to be told when all that was handed over has played out, once a batch.
+    fn drain(&mut self) {
+        if self.waited.replace(self.batch) == Some(self.batch) {
+            return;
+        }
 
+        let (commands, batch) = (self.commands.clone(), self.batch);
+        self.player.append(EmptyCallback::new(Box::new(move || {
+            let _ = commands.send(PlayerCommand::Drained(batch));
+        })));
+    }
+
+    // @hiaaryan: New tracks go behind the one sounding, ahead of any a repeat had put there.
+    fn push(&mut self, paths: impl IntoIterator<Item = String>) {
+        self.queue.extend(paths);
+
+        if self.player.empty() {
+            self.fill();
+        } else {
+            self.follow(None);
+        }
+    }
+
+    // @hiaaryan: Hands rodio what comes next, which a repeat makes the track sounding again,
+    // or after the last track the queue from its top.
+    fn wrap(&mut self) {
         match self.repeat {
-            Repeat::One => self.next = index,
-            Repeat::All if index + 1 == tracks && self.next == tracks => self.next = 0,
-            _ => return,
+            Repeat::One => self.next = self.playing.load(Ordering::Relaxed),
+            Repeat::All if self.next == self.queue.len() => self.next = 0,
+            _ => {}
         }
         self.fill();
     }
@@ -689,9 +736,22 @@ impl Deck {
 
         if self.repeat != Repeat::One {
             self.next = index + 1;
-            self.fill();
         }
         self.wrap();
+    }
+
+    // @hiaaryan: Lets go of the output, and of the claim on its device, and picks the track
+    // up where it was on whichever opens next. With nothing loaded the next track opens it.
+    fn reopen(&mut self) {
+        let (index, position) = (self.playing.load(Ordering::Relaxed), self.player.get_pos());
+        let sounding = !self.player.empty();
+        (self.sink, self.claim) = (None, None);
+
+        if sounding {
+            self.resumed = Some(index);
+            self.restart(index);
+            logged(self.seek(position), "return to the position");
+        }
     }
 
     // @hiaaryan: Drops what rodio holds and hands it the queue again from `from`.
@@ -710,13 +770,13 @@ impl Deck {
     // @hiaaryan: `None` with no output open or nothing queued.
     fn signal(&self) -> Option<Signal> {
         let rate = self.sink.as_ref()?.config().sample_rate();
-        let path = self.queue.get(self.playing.load(Ordering::Relaxed))?;
+        self.queue.get(self.playing.load(Ordering::Relaxed))?;
 
         let host = cpal::default_host();
         let chosen = self.device.as_ref().and_then(|id| host.device_by_id(id));
         let device = chosen.or_else(|| host.default_output_device())?;
 
-        let level = crate::library::gain(path);
+        let level = f32::from_bits(self.gain.load(Ordering::Relaxed));
         let gain = if REPLAYGAIN.load(Ordering::Relaxed) {
             level
         } else {
@@ -750,7 +810,14 @@ impl Deck {
 
         self.player
             .try_seek(position)
-            .map_err(|e| format!("Seek failed: {e}"))
+            .map_err(|e| format!("Seek failed: {e}"))?;
+
+        // @hiaaryan: Said to the OS controls and Discord too, whose clocks run on from the last.
+        let playing = !self.player.is_paused();
+        let _ = self
+            .media_tx
+            .send(MediaUpdate::Playback { playing, position });
+        Ok(())
     }
 
     fn set_playing(&self, playing: bool, position: Duration) {
@@ -834,27 +901,24 @@ impl Deck {
                     logged(self.seek(Duration::ZERO), "restart the track");
                 } else {
                     self.restart(index - 1);
-                    self.player.play();
+                    self.set_playing(true, Duration::ZERO);
                 }
             }
+            PlayerCommand::Jump(index) if index < self.queue.len() => {
+                self.restart(index);
+                self.set_playing(true, Duration::ZERO);
+            }
+            PlayerCommand::Jump(_) => {}
             PlayerCommand::Output { device, exclusive } => {
-                let (index, position) =
-                    (self.playing.load(Ordering::Relaxed), self.player.get_pos());
-                let sounding = !self.player.empty();
-
                 self.device = device.and_then(|id| id.parse().ok());
                 self.exclusive = exclusive;
-                // @hiaaryan: Let go of, so the next output is opened from nothing: the device
-                // may be another one, and the claim on the old one goes with it.
-                (self.sink, self.claim) = (None, None);
-
-                // @hiaaryan: With nothing loaded there is nothing to carry over, and the
-                // next track opens the output for itself.
-                if sounding {
-                    self.resumed = Some(index);
-                    self.restart(index);
-                    logged(self.seek(position), "return to the position");
-                }
+                self.reopen();
+            }
+            // @hiaaryan: Left paused, as pulling out headphones does: what was going to a
+            // DAC must not carry on out of the speakers.
+            PlayerCommand::Lost => {
+                self.set_playing(false, self.player.get_pos());
+                self.reopen();
             }
             PlayerCommand::Drained(batch) if batch == self.batch => {
                 // @hiaaryan: The last samples were handed over, not yet heard: one buffer is
@@ -869,6 +933,11 @@ impl Deck {
                 self.batch += 1;
                 self.idle = true;
                 self.fill();
+
+                // @hiaaryan: Nothing followed, so the queue is over and the sound has stopped.
+                if self.idle {
+                    self.set_playing(false, Duration::ZERO);
+                }
             }
             PlayerCommand::Drained(_) => {}
         }
@@ -1025,6 +1094,8 @@ impl PlayerHandle {
                 rate: None,
                 batch: 0,
                 idle: true,
+                waited: None,
+                gain: Arc::new(AtomicU32::new(1f32.to_bits())),
                 resumed: None,
             };
 

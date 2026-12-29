@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { integer, sqliteTable as table, text } from "drizzle-orm/sqlite-core";
 
 import { log } from "@/lib/logger";
@@ -29,18 +29,15 @@ async function run() {
       )
     `);
 
-  for (const migration of migrations) {
-    const existing = await db
-      .select()
-      .from(dm)
-      .where(eq(dm.hash, migration.name));
+  const applied = new Set(
+    (await db.select({ hash: dm.hash }).from(dm)).map((row) => row.hash),
+  );
 
-    if (existing.length === 0) {
-      await db.run(sql.raw(migration.sql));
-      await db
-        .insert(dm)
-        .values({ hash: migration.name, createdAt: Date.now() });
-    }
+  for (const migration of migrations) {
+    if (applied.has(migration.name)) continue;
+
+    await db.run(sql.raw(migration.sql));
+    await db.insert(dm).values({ hash: migration.name, createdAt: Date.now() });
   }
 
   log("Migrations completed", "info");

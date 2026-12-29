@@ -11,7 +11,7 @@ interface LrcLibSong {
 }
 
 // @hiaaryan: A lyricsfile line as the view wants it: real times in ms, no lead applied.
-export interface TimedWord {
+interface TimedWord {
   text: string;
   start: number;
   end?: number;

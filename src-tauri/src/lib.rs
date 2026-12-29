@@ -31,6 +31,7 @@ use std::{
     fmt::{Debug, Display},
     sync::{
         atomic::{AtomicUsize, Ordering},
+        mpsc::Sender,
         Mutex, OnceLock,
     },
     thread,
@@ -70,6 +71,14 @@ fn send(
     with_player(state, app, |player| player.send(command))
 }
 
+// @hiaaryan: The few that ask it something wait on the answer, and never bring it up to ask.
+fn request<T>(
+    state: &State<'_, PlayerState>,
+    command: impl FnOnce(Sender<T>) -> PlayerCommand,
+) -> Result<T, String> {
+    with_player(state, None, |player| player.request(command))
+}
+
 #[command]
 async fn play(app: AppHandle, player_state: State<'_, PlayerState>) -> Result<(), String> {
     send(&player_state, Some(app), PlayerCommand::Play)
@@ -86,16 +95,12 @@ async fn seek(player_state: State<'_, PlayerState>, seek_time: f64) -> Result<()
     let position = Duration::try_from_secs_f64(seek_time)
         .map_err(|e| format!("Invalid seek position {seek_time}: {e}"))?;
 
-    with_player(&player_state, None, |player| {
-        player.request(|reply| PlayerCommand::Seek(position, reply))
-    })?
+    request(&player_state, |reply| PlayerCommand::Seek(position, reply))?
 }
 
 #[command]
 async fn position(player_state: State<'_, PlayerState>) -> Result<f64, String> {
-    with_player(&player_state, None, |player| {
-        player.request(PlayerCommand::Position)
-    })
+    request(&player_state, PlayerCommand::Position)
 }
 
 #[command]
@@ -120,6 +125,11 @@ async fn next(player_state: State<'_, PlayerState>) -> Result<(), String> {
 #[command]
 async fn previous(player_state: State<'_, PlayerState>) -> Result<(), String> {
     send(&player_state, None, PlayerCommand::Previous)
+}
+
+#[command]
+async fn jump(player_state: State<'_, PlayerState>, index: u32) -> Result<(), String> {
+    send(&player_state, None, PlayerCommand::Jump(index as usize))
 }
 
 #[command]
@@ -163,7 +173,7 @@ async fn output(
     send(&player_state, Some(app), command)
 }
 
-// @hiaaryan: Unused by the UI today; kept deliberately for a future "Add to queue".
+// @hiaaryan: Adds to the end of the queue, behind whatever is already there.
 #[command]
 async fn append(
     app: AppHandle,
@@ -204,17 +214,13 @@ async fn repeat(
 // @hiaaryan: What is queued, plus the index playing now; paths are resolved by the UI.
 #[command]
 async fn queue(player_state: State<'_, PlayerState>) -> Result<QueueSnapshot, String> {
-    with_player(&player_state, None, |player| {
-        player.request(PlayerCommand::Queue)
-    })
+    request(&player_state, PlayerCommand::Queue)
 }
 
 // @hiaaryan: What the sound passes through on its way out, or nothing before the first track.
 #[command]
 async fn signal(player_state: State<'_, PlayerState>) -> Result<Option<Signal>, String> {
-    with_player(&player_state, None, |player| {
-        player.request(PlayerCommand::Signal)
-    })
+    request(&player_state, PlayerCommand::Signal)
 }
 
 // @hiaaryan: Boot is done: drop the splash window and reveal the one behind it.
@@ -338,9 +344,9 @@ pub fn run() {
     let builder = Builder::<tauri::Wry>::new()
         .error_handling(ErrorHandlingMode::Result)
         .commands(collect_commands![
-            walk, read, play, pause, metadata, seek, position, volume, next, previous, append,
-            replace, queue, setup, resizing, fullscreen, awake, outputs, output, scope, equalize,
-            upcoming, repeat, replaygain, details, analyse, audit, signal
+            walk, read, play, pause, metadata, seek, position, volume, next, previous, jump,
+            append, replace, queue, setup, resizing, fullscreen, awake, outputs, output, scope,
+            equalize, upcoming, repeat, replaygain, details, analyse, audit, signal
         ]);
 
     #[cfg(debug_assertions)]

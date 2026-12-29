@@ -32,6 +32,28 @@ const AXES = {
   ago: [...UNDER, "right", ...DOWN],
 } as const;
 
+// @hiaaryan: The line figures stand on. It runs on past both end ticks and fades: a reading
+// can lie beyond. `children` sit on the line, under its ticks.
+export function Ruler({
+  marks,
+  lit,
+  className,
+  children,
+}: {
+  marks: Mark[];
+  lit?: number;
+  className?: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className={cn("relative h-px", className)}>
+      <span className="absolute -inset-x-8 inset-y-0 bg-foreground/15 mask-x-from-[calc(100%-2rem)]" />
+      {children}
+      <Axis side="below" marks={marks} lit={lit} />
+    </div>
+  );
+}
+
 // @hiaaryan: Nothing here is moved by a transform, so every tick lands on whole pixels.
 // The first `lit` ticks glow gold one after another, as a wave.
 export function Axis({

@@ -1,15 +1,18 @@
 "use client";
 
+import { ContextMenu } from "@base-ui/react/context-menu";
 import { motion } from "motion/react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
+import { Glide, MENU, MENU_ITEM } from "@/components/layout/player/pill";
 import { Notice, PAGE } from "@/components/ui/notice";
-import { type Album, getAlbums } from "@/lib/db/queries";
+import { type Album, getAlbums, getAlbumSongs } from "@/lib/db/queries";
 import { useLoad } from "@/lib/load";
 import { arrive } from "@/lib/motion";
+import { enqueue } from "@/lib/playback";
 import { artSrc } from "@/lib/utils";
 import { useWindowedRange } from "@/lib/windowing";
 
@@ -34,6 +37,8 @@ const AlbumTile = memo(function AlbumTile({
     <button
       type="button"
       aria-label={album.name ?? "Unknown Album"}
+      // @hiaaryan: How the grid's menu tells which album it was opened on.
+      data-album={album.id}
       onClick={() => onOpen(album.id)}
     >
       <div className="flex w-56 cursor-pointer flex-col">
@@ -67,6 +72,8 @@ export default function Home() {
   const [pitch, setPitch] = useState(0);
 
   const grid = useRef<HTMLDivElement>(null);
+  // @hiaaryan: The album the grid's one menu was opened on.
+  const [picked, setPicked] = useState<Album>();
 
   // @hiaaryan: Stable, so a tile's props do not change when the window moves.
   const open = useCallback(
@@ -111,20 +118,57 @@ export default function Home() {
         subtitle={`${albums.length} albums · ${artists} artists`}
       />
 
-      {/* @hiaaryan: Padding, not spacer cells: padding adds no grid gaps of its own. */}
-      <motion.div
-        ref={grid}
-        {...arrive(loaded !== undefined)}
-        className="grid w-full grid-cols-5 gap-10"
-        style={{
-          paddingTop: (windowed ? range.start : 0) * pitch,
-          paddingBottom: below * pitch,
-        }}
-      >
-        {shown.map((album) => (
-          <AlbumTile key={album.id} album={album} onOpen={open} />
-        ))}
-      </motion.div>
+      <ContextMenu.Root>
+        <ContextMenu.Trigger
+          onContextMenu={(event) => {
+            const tile = (event.target as Element).closest<HTMLElement>(
+              "[data-album]",
+            );
+            // @hiaaryan: Off a tile there is nothing to act on, so the menu stays shut.
+            if (!tile) return event.preventBaseUIHandler();
+            setPicked(
+              albums.find(({ id }) => id === Number(tile.dataset.album)),
+            );
+          }}
+          render={
+            // @hiaaryan: Padding, not spacer cells: padding adds no grid gaps of its own.
+            <motion.div
+              ref={grid}
+              {...arrive(loaded !== undefined)}
+              className="grid w-full grid-cols-5 gap-10"
+              style={{
+                paddingTop: (windowed ? range.start : 0) * pitch,
+                paddingBottom: below * pitch,
+              }}
+            >
+              {shown.map((album) => (
+                <AlbumTile key={album.id} album={album} onOpen={open} />
+              ))}
+            </motion.div>
+          }
+        />
+
+        <ContextMenu.Portal>
+          <ContextMenu.Positioner className="z-9999">
+            {picked ? (
+              <ContextMenu.Popup className={MENU}>
+                <Glide />
+                <ContextMenu.Item
+                  className={MENU_ITEM}
+                  onClick={async () =>
+                    void enqueue(
+                      await getAlbumSongs(picked.id),
+                      picked.name ?? "Unknown Album",
+                    )
+                  }
+                >
+                  Add to queue
+                </ContextMenu.Item>
+              </ContextMenu.Popup>
+            ) : null}
+          </ContextMenu.Positioner>
+        </ContextMenu.Portal>
+      </ContextMenu.Root>
 
       {/* @hiaaryan: Only once read: before that, none is not yet known to be none. */}
       {loaded?.length === 0 ? (

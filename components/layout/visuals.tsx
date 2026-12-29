@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { commands } from "@/bindings";
 import { Axis, LABEL, ladder, type Mark, percent } from "@/components/ui/axis";
 import { useTauriEvent } from "@/lib/events";
-import { analyse, FLOOR, gather, SIZE, span } from "@/lib/spectrum";
+import { analyse, FLOOR, gather, LOSSY, SIZE, span } from "@/lib/spectrum";
 import { cn } from "@/lib/utils";
 
 // @hiaaryan: A reading opens with the track's rate, the frames played so far, and the frame it ends
@@ -30,10 +30,8 @@ const HEARD = 0.1;
 const RUN = 8;
 const SETTLE = 10;
 
-// @hiaaryan: A cut is half a kilohertz louder than the half above by CLIFF; under LOSSY hertz, an
-// encoder's.
+// @hiaaryan: A cut is half a kilohertz louder than the half above by CLIFF.
 const CLIFF = 0.15;
-const LOSSY = 19500;
 
 const INK = "255 255 255";
 

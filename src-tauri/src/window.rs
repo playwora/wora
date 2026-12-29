@@ -38,7 +38,8 @@ unsafe extern "C-unwind" fn requested(this: *mut AnyObject, cmd: Sel, sender: *m
     }
 }
 
-// @hiaaryan: Once: a second pass would save the replacement as the original and call itself forever.
+// @hiaaryan: Once: a second pass would save the replacement as the original, and that
+// would call itself for ever.
 pub(crate) fn install(app: &AppHandle) {
     let Some(window) = main_window(app) else {
         return;

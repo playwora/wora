@@ -1,11 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-@custom-variant dark (&:is(.dark *));
-/* @hiaaryan: Reduced effects, set on the root by `useLite`: what a blurred surface wears in
-   place of its blur. */
-@custom-variant lite (&:is([data-lite] *));
-
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -24,11 +19,6 @@ body {
 
 :root {
   --radius: 0.75rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0 0 0);
-}
-
-.dark {
   --background: oklch(0 0 0);
   --foreground: oklch(1 0 0);
 }
@@ -161,15 +151,28 @@ body {
   }
 }
 
-/* @hiaaryan: With reduced effects nothing blurs what is behind it, and nothing blurs itself
-   by an inline style, which is how motion does it. Important, to win over both. */
-[data-lite] * {
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
+/* @hiaaryan: How far a queued album's line runs, up and down, before it fades out: all
+   the way, but for beside a marker. Registered, so the change can ease. */
+@property --fade-t {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 100%;
 }
 
-[data-lite] [style*="blur("] {
-  filter: none !important;
+@property --fade-b {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 100%;
+}
+
+.wora-branch {
+  mask-image:
+    linear-gradient(to top, #000 var(--fade-t), #0000),
+    linear-gradient(to bottom, #000 var(--fade-b), #0000);
+  mask-composite: intersect;
+  transition:
+    --fade-t 500ms var(--ease-out),
+    --fade-b 500ms var(--ease-out);
 }
 
 /* @hiaaryan: Gold lettering with a glow, and a paler copy over it shown through a band that

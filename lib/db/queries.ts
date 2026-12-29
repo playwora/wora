@@ -167,12 +167,19 @@ export const getLibraryFolders = async () => {
   return row?.folders ?? [];
 };
 
-// @hiaaryan: How many songs sit under `folder`. Compared by prefix, so no name needs escaping.
+// @hiaaryan: How many songs sit under `folder`. By prefix up to a slash of either lean, so no
+// name needs escaping and `Music` does not count `Music 2`.
 export const countSongsUnder = async (folder: string) => {
+  const base = folder.replace(/[\\/]+$/, "");
   const row = await db
     .select({ songs: count() })
     .from(songs)
-    .where(sql`substr(${songs.path}, 1, ${folder.length}) = ${folder}`)
+    .where(
+      inArray(sql`substr(${songs.path}, 1, ${base.length + 1})`, [
+        `${base}/`,
+        `${base}\\`,
+      ]),
+    )
     .get();
 
   return row?.songs ?? 0;

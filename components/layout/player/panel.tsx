@@ -17,7 +17,7 @@ export function Panel({
         // @hiaaryan: Pinned to the dock's right edge (72.5%): a percentage width left a gap that
         // scaled.
         "absolute right-10 bottom-10 left-[calc(72.5%+--spacing(2))] z-999",
-        open ? "block" : "hidden",
+        open || "hidden",
       )}
     >
       {/* @hiaaryan: No offset, so it falls on all sides. Lit: on `#000` a black shadow shows only

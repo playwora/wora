@@ -3,8 +3,8 @@
 use image::{codecs::jpeg::JpegEncoder, imageops::FilterType};
 use lofty::{
     config::ParseOptions,
-    file::{AudioFile, FileType, TaggedFileExt},
-    picture::Picture,
+    file::{AudioFile, FileType, TaggedFile, TaggedFileExt},
+    picture::{Picture, PictureType},
     prelude::{Accessor, ItemKey},
     probe::Probe,
     tag::{ItemValue, Tag},
@@ -12,11 +12,12 @@ use lofty::{
 use serde::Serialize;
 use specta::Type;
 use std::{
-    collections::hash_map::DefaultHasher,
+    collections::{hash_map::DefaultHasher, HashMap, HashSet},
     fs,
     hash::{Hash, Hasher},
     io::Cursor,
-    path::PathBuf,
+    path::{Path, PathBuf},
+    sync::{Arc, LazyLock, Mutex, OnceLock},
     thread,
     time::UNIX_EPOCH,
 };
@@ -39,6 +40,8 @@ pub struct Found {
 // over, so a folder that is gone comes back as no files at all.
 pub(crate) fn walk(folder: PathBuf) -> Vec<Found> {
     let mut found = Vec::new();
+    // @hiaaryan: Each real folder once, so a link back to a parent is not walked without end.
+    let mut seen: HashSet<_> = fs::canonicalize(&folder).into_iter().collect();
     let mut pending = vec![folder];
 
     while let Some(directory) = pending.pop() {
@@ -51,10 +54,12 @@ pub(crate) fn walk(folder: PathBuf) -> Vec<Found> {
                 continue;
             }
 
-            // @hiaaryan: Asked of the entry, which does not follow links: a link back to a
-            // parent folder would otherwise be walked without end.
-            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                pending.push(path);
+            // @hiaaryan: A link is followed to see what it leads to, as music is often behind one.
+            let folder = |kind: fs::FileType| kind.is_dir() || kind.is_symlink() && path.is_dir();
+            if entry.file_type().is_ok_and(folder) {
+                if fs::canonicalize(&path).is_ok_and(|real| seen.insert(real)) {
+                    pending.push(path);
+                }
                 continue;
             }
 
@@ -114,7 +119,7 @@ pub struct FileTags {
 }
 
 // @hiaaryan: Reads a positional tag, which is sometimes written "5/12"; 0 means untagged.
-fn tag_number(tag: &lofty::tag::Tag, key: ItemKey) -> u32 {
+fn tag_number(tag: &Tag, key: ItemKey) -> u32 {
     tag.get_string(key)
         .and_then(|value| value.split('/').next())
         .and_then(|value| value.trim().parse().ok())
@@ -129,7 +134,7 @@ fn is_hi_res(bit_depth: Option<u8>, sample_rate: Option<u32>) -> bool {
 // @hiaaryan: Whether the codec is lossless; MP4 is ambiguous so bit depth stands in.
 pub(crate) fn is_lossless(file_type: FileType, bit_depth: Option<u8>) -> bool {
     match file_type {
-        FileType::Flac | FileType::Wav | FileType::Aiff | FileType::Ape | FileType::WavPack => true,
+        FileType::Flac | FileType::Wav | FileType::Aiff => true,
         FileType::Mp4 => bit_depth.is_some(),
         _ => false,
     }
@@ -149,9 +154,15 @@ const COVER_MAX_EDGE: u32 = 512;
 // @hiaaryan: JPEG quality for cached covers: indistinguishable at that size, a few MB in total.
 const COVER_QUALITY: u8 = 82;
 
-// @hiaaryan: Writes a downscaled cover to `<app data>/albums`; always JPEG so the path is known first.
-fn cache_cover(app: &AppHandle, album: &AlbumTags, picture: &Picture) -> Option<String> {
-    // @hiaaryan: Keyed on the album identity the DB is unique on; size in the name self-invalidates.
+// @hiaaryan: The covers being made now, by where they will be: a scan reads an album's tracks
+// side by side, and each would otherwise decode and shrink the same picture.
+type Making = Mutex<HashMap<PathBuf, Arc<OnceLock<Option<String>>>>>;
+static MAKING: LazyLock<Making> = LazyLock::new(Mutex::default);
+
+// @hiaaryan: The album's cover, downscaled into `<app data>/albums`; always JPEG so the path
+// is known first. Most tracks find it there already, and their own picture is never read.
+fn cache_cover(app: &AppHandle, album: &AlbumTags, path: &str) -> Option<String> {
+    // @hiaaryan: Keyed on the album identity the DB is unique on; a new size is a new name.
     let mut hasher = DefaultHasher::new();
     album.name.hash(&mut hasher);
     album.artist.hash(&mut hasher);
@@ -164,6 +175,20 @@ fn cache_cover(app: &AppHandle, album: &AlbumTags, picture: &Picture) -> Option<
         return cached();
     }
 
+    // @hiaaryan: The first to ask makes it, and the rest wait here for what that came to.
+    let making = MAKING.lock().ok()?.entry(file.clone()).or_default().clone();
+    let made =
+        making.get_or_init(|| make_cover(album, path, &directory, &file).and_then(|()| cached()));
+    if let Ok(mut all) = MAKING.lock() {
+        all.remove(&file);
+    }
+
+    made.clone()
+}
+
+fn make_cover(album: &AlbumTags, path: &str, directory: &Path, file: &Path) -> Option<()> {
+    let tagged = probe(path, true).ok()?;
+    let picture = tagged.tags().iter().find_map(front)?;
     let decoded = logged(
         image::load_from_memory(picture.data()),
         format_args!("decode the cover of {}", album.name),
@@ -178,11 +203,12 @@ fn cache_cover(app: &AppHandle, album: &AlbumTags, picture: &Picture) -> Option<
 
     let mut encoded = Vec::new();
     logged(
-        JpegEncoder::new_with_quality(&mut encoded, COVER_QUALITY).encode_image(&resized.to_rgb8()),
+        JpegEncoder::new_with_quality(&mut encoded, COVER_QUALITY)
+            .encode_image(&resized.into_rgb8()),
         format_args!("encode the cover of {}", album.name),
     )?;
     logged(
-        fs::create_dir_all(&directory),
+        fs::create_dir_all(directory),
         format_args!("create {}", directory.display()),
     )?;
 
@@ -193,26 +219,42 @@ fn cache_cover(app: &AppHandle, album: &AlbumTags, picture: &Picture) -> Option<
         format_args!("write the cover {}", staged.display()),
     )?;
 
-    if logged(
-        fs::rename(&staged, &file),
+    let placed = logged(
+        fs::rename(&staged, file),
         format_args!("place the cover {}", file.display()),
-    )
-    .is_none()
-    {
+    );
+    if placed.is_none() {
         let _ = fs::remove_file(&staged);
-        return None;
     }
 
-    cached()
+    placed
+}
+
+// @hiaaryan: A file with its tags, and with its pictures only when they are wanted.
+fn probe(path: &str, pictures: bool) -> Result<TaggedFile, String> {
+    let options = ParseOptions::new().read_cover_art(pictures);
+    Probe::open(path)
+        .and_then(|probe| probe.options(options).read())
+        .map_err(|e| format!("failed to read {path}: {e}"))
+}
+
+// @hiaaryan: The tag to believe: the format's own kind before any other, as an MP3's older,
+// shorter tag comes after its full one.
+fn chief(tagged: &TaggedFile) -> Option<&Tag> {
+    tagged.primary_tag().or_else(|| tagged.first_tag())
+}
+
+// @hiaaryan: A tag's cover: the picture marked as the front, or else the first it carries.
+fn front(tag: &Tag) -> Option<&Picture> {
+    tag.get_picture_type(PictureType::CoverFront)
+        .or_else(|| tag.pictures().first())
 }
 
 pub(crate) fn read_metadata(app: &AppHandle, path: &str) -> Result<TrackMetadata, String> {
-    let tagged = Probe::open(path)
-        .and_then(Probe::read)
-        .map_err(|e| format!("failed to read {path}: {e}"))?;
+    let tagged = probe(path, false)?;
 
     let properties = tagged.properties();
-    let tags = tagged.tags().last().map(|tag| {
+    let tags = chief(&tagged).map(|tag| {
         let text = |key| tag.get_string(key).unwrap_or_default().to_string();
 
         MusicTags {
@@ -243,12 +285,9 @@ pub(crate) fn read_metadata(app: &AppHandle, path: &str) -> Result<TrackMetadata
         hi_res: lossless && is_hi_res(properties.bit_depth(), properties.sample_rate()),
     };
 
-    let cover = tagged
-        .tags()
-        .iter()
-        .find_map(|tag| tag.pictures().first())
-        .zip(tags.as_ref())
-        .and_then(|(picture, tags)| cache_cover(app, &tags.album, picture));
+    let cover = tags
+        .as_ref()
+        .and_then(|tags| cache_cover(app, &tags.album, path));
 
     Ok(TrackMetadata { file, tags, cover })
 }
@@ -314,15 +353,13 @@ fn measured(path: &str) -> [(&'static str, Option<String>); 4] {
 }
 
 pub(crate) fn details(path: &str) -> Result<Details, String> {
-    let tagged = Probe::open(path)
-        .and_then(Probe::read)
-        .map_err(|e| format!("failed to read {path}: {e}"))?;
+    let tagged = probe(path, true)?;
 
-    let (properties, tag) = (tagged.properties(), tagged.tags().last());
+    let (properties, tag) = (tagged.properties(), chief(&tagged));
     let seconds = properties.duration().as_secs();
 
     // @hiaaryan: Only its header is read for the size, so the picture is never decoded.
-    let cover = tag.and_then(|tag| tag.pictures().first()).map(|picture| {
+    let cover = tag.and_then(front).map(|picture| {
         let kind = picture.mime_type().map_or("image", |kind| kind.as_str());
         let weight = format!("{:.1} MB", picture.data().len() as f64 / 1e6);
 
