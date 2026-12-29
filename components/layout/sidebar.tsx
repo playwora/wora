@@ -10,7 +10,6 @@ import {
   Vynil03Icon,
 } from "@hugeicons-pro/core-bulk-rounded";
 import { HugeiconsIcon } from "@hugeicons/react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -72,14 +71,7 @@ function Sidebar() {
   const current = usePathname();
 
   return (
-    <div className="flex h-full min-w-24 flex-col items-center justify-center gap-16">
-      <Image
-        className="rounded-full"
-        src="/user.jpeg"
-        alt="Logo"
-        width={32}
-        height={32}
-      />
+    <div className="flex h-full min-w-24 flex-col items-center justify-center">
       <div className="flex w-full flex-col items-center gap-10 rounded-3xl py-8 backdrop-blur-sm">
         {pages.map((page) => (
           <Tooltip key={page.label}>

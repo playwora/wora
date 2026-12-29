@@ -14,7 +14,6 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Mark } from "@/components/ui/mark";
 import { Progress } from "@/components/ui/progress";
-import Threads from "@/components/ui/threads";
 import { setLibraryFolders } from "@/lib/db/queries";
 import { log } from "@/lib/logger";
 import { BLUR_SWAP } from "@/lib/motion";
@@ -32,14 +31,9 @@ export default function Page() {
 
   return (
     <main className="relative h-dvh">
-      <div className="flex h-full items-center">
-        <div className="flex h-full min-w-[15%] items-center gap-4 px-8 text-3xl leading-0 font-medium">
-          <Mark className="w-10.5" />
-          Wora
-        </div>
-        <div className="relative h-full w-full mask-x-from-80%">
-          <Threads amplitude={0.5} distance={0} enableMouseInteraction />
-        </div>
+      {/* @hiaaryan: The homepage's mark, fanning open on arrival and swaying through a scan. */}
+      <div className="flex h-full items-center justify-center">
+        <Mark reveal loading={isLoading} className="w-[min(27rem,47vh)]" />
       </div>
       <div className="absolute bottom-1/4 left-8 flex flex-col gap-4">
         <span className="flex items-center gap-1 text-xs opacity-50">
