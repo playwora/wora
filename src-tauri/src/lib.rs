@@ -1,5 +1,6 @@
 // @hiaaryan: Tauri commands and app setup. Playback lives in `player`, tags in `library`.
 
+mod analysis;
 mod discord;
 mod hog;
 mod library;
@@ -21,8 +22,9 @@ mod window {
     }
 }
 
+use analysis::Analysis;
 use library::{read_metadata, Details, Found, TrackMetadata};
-use player::{Output, PlayerCommand, PlayerHandle, PlayerState, QueueSnapshot};
+use player::{Output, PlayerCommand, PlayerHandle, PlayerState, QueueSnapshot, Repeat, Signal};
 #[cfg(debug_assertions)]
 use specta_typescript::Typescript;
 use std::{
@@ -143,6 +145,12 @@ async fn equalize(gains: Vec<f64>) -> Result<(), String> {
     Ok(())
 }
 
+// @hiaaryan: Whether tracks play at the level their ReplayGain tags ask for.
+#[command]
+async fn replaygain(on: bool) {
+    player::REPLAYGAIN.store(on, Ordering::Relaxed);
+}
+
 // @hiaaryan: Brought up like `volume` does, so a setting sent before the first track is kept.
 #[command]
 async fn output(
@@ -175,11 +183,37 @@ async fn replace(
     send(&player_state, Some(app), PlayerCommand::Replace(paths))
 }
 
+// @hiaaryan: Reorders what comes after the track playing, which carries on untouched.
+#[command]
+async fn upcoming(player_state: State<'_, PlayerState>, paths: Vec<String>) -> Result<(), String> {
+    send(&player_state, None, PlayerCommand::Upcoming(paths))
+}
+
+// @hiaaryan: Brought up like `volume` does, so a setting sent before the first track is kept.
+#[command]
+async fn repeat(
+    app: AppHandle,
+    player_state: State<'_, PlayerState>,
+    mode: Repeat,
+    upcoming: Option<Vec<String>>,
+) -> Result<(), String> {
+    let command = PlayerCommand::Repeat(mode, upcoming);
+    send(&player_state, Some(app), command)
+}
+
 // @hiaaryan: What is queued, plus the index playing now; paths are resolved by the UI.
 #[command]
 async fn queue(player_state: State<'_, PlayerState>) -> Result<QueueSnapshot, String> {
     with_player(&player_state, None, |player| {
         player.request(PlayerCommand::Queue)
+    })
+}
+
+// @hiaaryan: What the sound passes through on its way out, or nothing before the first track.
+#[command]
+async fn signal(player_state: State<'_, PlayerState>) -> Result<Option<Signal>, String> {
+    with_player(&player_state, None, |player| {
+        player.request(PlayerCommand::Signal)
     })
 }
 
@@ -246,6 +280,23 @@ async fn details(path: String) -> Result<Details, String> {
     library::details(&path)
 }
 
+// @hiaaryan: Started and left, as a whole library takes minutes and says how far along it
+// is. With no folders, the run under way is stopped.
+#[command]
+async fn analyse(app: AppHandle, folders: Vec<String>) {
+    if folders.is_empty() {
+        return analysis::stop();
+    }
+    let folders = folders.into_iter().map(Into::into).collect();
+    thread::spawn(move || analysis::run(&app, folders));
+}
+
+// @hiaaryan: Every file heard so far, by its path.
+#[command]
+async fn audit() -> Vec<(String, Analysis)> {
+    analysis::all()
+}
+
 #[command]
 async fn walk(folder: String) -> Vec<Found> {
     library::walk(folder.into())
@@ -289,7 +340,7 @@ pub fn run() {
         .commands(collect_commands![
             walk, read, play, pause, metadata, seek, position, volume, next, previous, append,
             replace, queue, setup, resizing, fullscreen, awake, outputs, output, scope, equalize,
-            details
+            upcoming, repeat, replaygain, details, analyse, audit, signal
         ]);
 
     #[cfg(debug_assertions)]
@@ -314,6 +365,7 @@ pub fn run() {
             }
 
             window::install(app.handle());
+            analysis::load(app.handle());
 
             Ok(())
         })

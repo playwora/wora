@@ -22,6 +22,7 @@ export const TrackRow = memo(function TrackRow({
   onSelect,
   cover,
   number,
+  note,
   onScroll = false,
 }: {
   name: string | null;
@@ -32,6 +33,8 @@ export const TrackRow = memo(function TrackRow({
   onSelect: (index: number) => void;
   cover?: string | null;
   number?: number | null;
+  // @hiaaryan: Said in place of the length, where a list is about something else.
+  note?: string;
   // @hiaaryan: An album fits on screen and reveals on mount; a library reveals each row as it scrolls in.
   onScroll?: boolean;
 }) {
@@ -45,8 +48,10 @@ export const TrackRow = memo(function TrackRow({
         onScroll ? 0 : Math.min(index, MAX_STAGGER) * 0.04,
       )}
       onClick={() => onSelect(index)}
+      // @hiaaryan: How the list's menu tells which row it was opened on.
+      data-index={index}
       className={cn(
-        "flex w-full cursor-pointer items-center gap-4 rounded-2xl p-4 text-left hover:bg-foreground/5",
+        "flex w-full cursor-pointer items-center gap-4 rounded-2xl p-4 text-left hover:bg-foreground/5 data-menu:bg-foreground/5",
         // @hiaaryan: `shrink-0` so a flex parent cannot squash it out of step with the spacers.
         onScroll && "h-18 shrink-0",
       )}
@@ -65,7 +70,7 @@ export const TrackRow = memo(function TrackRow({
       </div>
 
       <p className="shrink-0 font-mono text-xs text-foreground/50">
-        {convertTime(duration)}
+        {note ?? convertTime(duration)}
       </p>
     </motion.button>
   );

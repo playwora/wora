@@ -8,6 +8,8 @@ import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback } from "react";
 
+import { CHIP } from "@/components/layout/page-header";
+import { TrackMenu } from "@/components/layout/track-menu";
 import { TrackRow } from "@/components/layout/track-row";
 import { getAlbum, getAlbumSongs, type Song } from "@/lib/db/queries";
 import { useLoad } from "@/lib/load";
@@ -17,10 +19,6 @@ import { artSrc, cn, convertTime } from "@/lib/utils";
 
 // @hiaaryan: Hoisted, so an unloaded album is the same array every render.
 const NONE: Song[] = [];
-
-// @hiaaryan: The page's two pill buttons; each adds only its own spacing and states.
-const CHIP =
-  "flex w-fit cursor-pointer items-center gap-2 rounded-full bg-foreground/10 px-4 py-2 text-xs transition-colors duration-300 hover:bg-foreground/15";
 
 function AlbumDetail() {
   const router = useRouter();
@@ -113,7 +111,7 @@ function AlbumDetail() {
         </div>
       </motion.div>
 
-      <div className="flex w-full flex-col">
+      <TrackMenu tracks={songs}>
         {songs.map((song, index) => (
           <TrackRow
             key={song.id}
@@ -125,7 +123,7 @@ function AlbumDetail() {
             onSelect={play}
           />
         ))}
-      </div>
+      </TrackMenu>
     </div>
   );
 }

@@ -1,7 +1,8 @@
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { emit } from "@tauri-apps/api/event";
+import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 
 import { db } from "./proxy";
-import { albums, settings, songs } from "./schema";
+import { albums, playlists, playlistSongs, settings, songs } from "./schema";
 
 // @hiaaryan: A track as every list shows it. The cover lives on the album, so each query
 // that selects this joins to it.
@@ -66,6 +67,63 @@ export const getAllSongs = async () => {
 // @hiaaryan: A row as `getAllSongs` returns it.
 export type LibrarySong = Awaited<ReturnType<typeof getAllSongs>>[number];
 
+// @hiaaryan: Every playlist and how many songs it holds, oldest first: Favourites leads.
+export const getPlaylists = async () => {
+  return await db
+    .select({
+      id: playlists.id,
+      name: playlists.name,
+      songs: count(playlistSongs.song),
+    })
+    .from(playlists)
+    .leftJoin(playlistSongs, eq(playlistSongs.playlist, playlists.id))
+    .groupBy(playlists.id)
+    .orderBy(playlists.id);
+};
+
+export type Playlist = Awaited<ReturnType<typeof getPlaylists>>[number];
+
+export const getPlaylistSongs = async (id: number) => {
+  return await db
+    .select(TRACK)
+    .from(playlistSongs)
+    .innerJoin(songs, eq(playlistSongs.song, songs.id))
+    .leftJoin(albums, eq(songs.album, albums.id))
+    .where(eq(playlistSongs.playlist, id))
+    .orderBy(playlistSongs.added);
+};
+
+// @hiaaryan: The four below end by telling every list on screen to read again.
+const changed = () => emit("library-change");
+
+// @hiaaryan: A name already taken, or a song already in, changes nothing.
+export const createPlaylist = async (name: string) => {
+  await db.insert(playlists).values({ name }).onConflictDoNothing();
+  await changed();
+};
+
+export const deletePlaylist = async (id: number) => {
+  await db.delete(playlists).where(eq(playlists.id, id));
+  await changed();
+};
+
+export const addToPlaylist = async (playlist: number, song: number) => {
+  await db
+    .insert(playlistSongs)
+    .values({ playlist, song, added: Date.now() })
+    .onConflictDoNothing();
+  await changed();
+};
+
+export const removeFromPlaylist = async (playlist: number, song: number) => {
+  await db
+    .delete(playlistSongs)
+    .where(
+      and(eq(playlistSongs.playlist, playlist), eq(playlistSongs.song, song)),
+    );
+  await changed();
+};
+
 // @hiaaryan: Matched in SQLite, not in the page. A 10k-track library must not be pulled into
 // memory to answer one query, and `limit` keeps the palette to what it can show anyway.
 export const search = async (query: string, limit: number) => {
@@ -98,19 +156,30 @@ export const search = async (query: string, limit: number) => {
 // @hiaaryan: What one search yields, inferred from the query rather than restated.
 export type LibraryMatches = Awaited<ReturnType<typeof search>>;
 
-// @hiaaryan: The folder chosen at setup; startup routes on whether it is still there.
-export const getLibraryFolder = async () => {
+// @hiaaryan: The folders music is read from; startup routes on whether any is still there.
+export const getLibraryFolders = async () => {
   const row = await db
     .select({ folders: settings.folders })
     .from(settings)
     .limit(1)
     .get();
 
-  return row?.folders?.[0] ?? null;
+  return row?.folders ?? [];
+};
+
+// @hiaaryan: How many songs sit under `folder`. Compared by prefix, so no name needs escaping.
+export const countSongsUnder = async (folder: string) => {
+  const row = await db
+    .select({ songs: count() })
+    .from(songs)
+    .where(sql`substr(${songs.path}, 1, ${folder.length}) = ${folder}`)
+    .get();
+
+  return row?.songs ?? 0;
 };
 
 // @hiaaryan: Updates in place rather than replacing the row, so other settings survive.
-export const setLibraryFolder = async (folder: string) => {
+export const setLibraryFolders = async (folders: string[]) => {
   const existing = await db
     .select({ id: settings.id })
     .from(settings)
@@ -120,10 +189,10 @@ export const setLibraryFolder = async (folder: string) => {
   if (existing) {
     await db
       .update(settings)
-      .set({ folders: [folder] })
+      .set({ folders })
       .where(eq(settings.id, existing.id));
     return;
   }
 
-  await db.insert(settings).values({ folders: [folder] });
+  await db.insert(settings).values({ folders });
 };

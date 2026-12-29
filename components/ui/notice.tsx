@@ -7,12 +7,16 @@ import { cn } from "@/lib/utils";
 import { Mark } from "./mark";
 
 // @hiaaryan: Without an icon it shows the mark, which sways while `loading` and comes to rest
-// after.
+// after. `PAGE` lays one over a whole page, so it centres where home's mark does.
+export const PAGE = "pointer-events-none absolute inset-0";
+
 export function Notice({
   icon,
   loading,
+  className,
   children,
 }: {
+  className?: string;
   icon?: {
     name: React.ComponentProps<typeof HugeiconsIcon>["icon"];
     className?: string;
@@ -21,7 +25,12 @@ export function Notice({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex h-full w-full grow flex-col items-center justify-center gap-4">
+    <div
+      className={cn(
+        "flex h-full w-full grow flex-col items-center justify-center gap-4",
+        className,
+      )}
+    >
       {icon ? (
         <HugeiconsIcon
           icon={icon.name}

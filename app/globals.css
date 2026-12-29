@@ -9,7 +9,9 @@
   --font-sans: var(--font-maven-pro);
   --font-mono: var(--font-jet-brains-mono);
 
-  --ease-apple: cubic-bezier(0.25, 1, 0.5, 1);
+  /* @hiaaryan: The one ease-out. `ease-out` in a class and `EASE_OUT` in lib/motion.ts
+     are this curve, so nothing that settles into place does it on a curve of its own. */
+  --ease-out: cubic-bezier(0.25, 1, 0.5, 1);
 }
 
 /* @hiaaryan: Colours live in the base layer below, or no utility could ever override them. */
@@ -104,7 +106,7 @@ body {
   opacity: calc(var(--g, 0) * 0.85);
   filter: blur(0.3em);
   pointer-events: none;
-  transition: opacity 900ms cubic-bezier(0.33, 1, 0.68, 1);
+  transition: opacity 900ms var(--ease-out);
 }
 
 .lyric-letter {
@@ -112,7 +114,7 @@ body {
   transform: translateY(calc(var(--l, 0) * -0.06em))
     scale(calc(1 + var(--l, 0) * 0.08));
   transform-origin: 50% 85%;
-  transition: transform 900ms cubic-bezier(0.33, 1, 0.68, 1);
+  transition: transform 900ms var(--ease-out);
 }
 
 /* @hiaaryan: Written every frame while active; the transitions above are for a line ending
@@ -130,6 +132,61 @@ body {
 /* @hiaaryan: Named properties, not `all`, which turns any layout change into a 500ms animation. */
 .wora-ts {
   @apply transition-[background-color,border-color,box-shadow,color,filter,opacity,scale,transform,width] duration-500 ease-[cubic-bezier(0.65,0,0.35,1)];
+}
+
+/* @hiaaryan: A gold glow that swells and fades. Delays in a row of them make it a wave.
+   Painted once on a layer of its own; only opacity moves, which costs no repaint. */
+.wora-glow {
+  position: relative;
+}
+
+.wora-glow::after {
+  position: absolute;
+  inset: 0;
+  background: var(--color-amber-300);
+  box-shadow: 0 0 8px 1px var(--color-amber-400);
+  opacity: 0;
+  animation: wora-glow 2.4s ease-in-out infinite;
+  animation-delay: inherit;
+  will-change: opacity;
+  content: "";
+}
+
+@keyframes wora-glow {
+  50% {
+    opacity: 1;
+  }
+}
+
+/* @hiaaryan: Gold lettering with a glow, and a paler copy over it shown through a band that
+   crosses the words. Plain ink and a mask, so nothing rests on see-through ink. */
+.wora-shimmer {
+  position: relative;
+  color: var(--color-amber-400);
+  text-shadow:
+    0 0 8px var(--color-amber-400),
+    0 0 8px var(--color-amber-400);
+}
+
+/* @hiaaryan: The band rests off either end: the mask is two words wide and moves one tile. */
+.wora-shimmer::after {
+  content: attr(data-text);
+  content: attr(data-text) / "";
+  position: absolute;
+  inset: 0;
+  padding: inherit;
+  color: var(--color-amber-100);
+  text-shadow: none;
+  mask: linear-gradient(100deg, #0000 40%, #000 50%, #0000 60%) 150% 0 / 200%
+    100%;
+  animation: wora-shimmer 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes wora-shimmer {
+  to {
+    mask-position: -50% 0;
+  }
 }
 
 /* @hiaaryan: Fades out from the top centre, across times down, each as (1 - t^2)^2. Many

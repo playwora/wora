@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Mark } from "@/components/ui/mark";
 import { Progress } from "@/components/ui/progress";
 import Threads from "@/components/ui/threads";
-import { setLibraryFolder } from "@/lib/db/queries";
+import { setLibraryFolders } from "@/lib/db/queries";
 import { log } from "@/lib/logger";
 import { BLUR_SWAP } from "@/lib/motion";
 import { wholePercent } from "@/lib/progress";
@@ -61,9 +61,9 @@ export default function Page() {
             setProgress(0);
 
             try {
-              await follow(folder, wholePercent(setProgress));
+              await follow([folder], wholePercent(setProgress));
               // @hiaaryan: Saved only after a scan succeeds, so a failed one is not remembered.
-              await setLibraryFolder(folder);
+              await setLibraryFolders([folder]);
               router.replace("/albums");
             } catch (error) {
               // @hiaaryan: Without this the button stays disabled and setup cannot be retried.

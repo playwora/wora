@@ -1,5 +1,5 @@
 import { emit } from "@tauri-apps/api/event";
-import { watchImmediate } from "@tauri-apps/plugin-fs";
+import { readDir, watchImmediate } from "@tauri-apps/plugin-fs";
 import { inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 
 import { commands, type TrackMetadata_Serialize as Track } from "@/bindings";
@@ -97,21 +97,45 @@ async function store(tracks: Track[], stamps: Map<string, number | null>) {
     });
 }
 
+// @hiaaryan: `exists` is not in `fs:default`; `readDir` is, and failing means it is gone.
+export async function reachable(folder: string) {
+  try {
+    await readDir(folder);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const TRAILING = /[\\/]+$/;
+
+// @hiaaryan: Whether `path` lies inside `folder`, whichever way the system's slashes lean. A
+// drive's root ends in one already.
+function under(path: string, folder: string) {
+  const base = folder.replace(TRAILING, "");
+  return path.startsWith(base) && "/\\".includes(path[base.length]);
+}
+
 // @hiaaryan: Reads only files that are new or changed. Resolves to whether anything was different.
 export async function scan(
-  folder: string,
+  folders: string[],
   onProgress?: (percent: number) => void,
 ): Promise<boolean> {
-  const [found, kept] = await Promise.all([
-    commands.walk(folder),
+  const [walks, kept] = await Promise.all([
+    Promise.all(folders.map((folder) => commands.walk(folder))),
     db.select({ path: songs.path, stamp: songs.stamp }).from(songs),
   ]);
+  const found = walks.flat();
 
   // @hiaaryan: An unplugged drive walks as empty too, and that must not empty the library.
   if (found.length === 0) return false;
+  const away = folders.filter((_, index) => walks[index].length === 0);
 
+  // @hiaaryan: What an unplugged drive holds is left out, so it is neither read nor removed.
   const known = new Map<string, number | null>();
-  for (const { path, stamp } of kept) if (path) known.set(path, stamp);
+  for (const { path, stamp } of kept)
+    if (path && !away.some((folder) => under(path, folder)))
+      known.set(path, stamp);
 
   // @hiaaryan: Files on disk are struck off `known`; what is left is no longer in the folder.
   const stamps = new Map<string, number | null>();
@@ -148,13 +172,13 @@ export async function scan(
   return true;
 }
 
-let unwatch: (() => void) | undefined;
+let unwatch: (() => void)[] = [];
 let timer: ReturnType<typeof setTimeout> | undefined;
 let scanning = false;
 let stale = false;
 
 // @hiaaryan: One scan at a time: a change during one marks it stale, and it runs once more.
-async function rescan(folder: string) {
+async function rescan(folders: string[]) {
   if (scanning) return void (stale = true);
   scanning = true;
 
@@ -163,7 +187,7 @@ async function rescan(folder: string) {
 
     try {
       // @hiaaryan: Every list on screen reads the database again when it hears this.
-      if (await scan(folder)) await emit("library-change");
+      if (await scan(folders)) await emit("library-change");
     } catch (error) {
       log(`Rescan failed: ${error}`, "error");
     }
@@ -172,25 +196,31 @@ async function rescan(folder: string) {
   scanning = false;
 }
 
-// @hiaaryan: Scans now, then on every change. Following another folder lets go of the one before.
+// @hiaaryan: Scans now, then on every change, and resolves to whether the scan found any.
+// Following other folders lets go of the ones before.
 export async function follow(
-  folder: string,
+  folders: string[],
   onProgress?: (percent: number) => void,
 ) {
-  unwatch?.();
-  unwatch = undefined;
+  for (const stop of unwatch.splice(0)) stop();
+
+  const changed = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => void rescan(folders), QUIET);
+  };
 
   try {
-    await scan(folder, onProgress);
+    return await scan(folders, onProgress);
   } finally {
-    // @hiaaryan: Watched even when that scan failed: the next change gets another try.
-    unwatch = await watchImmediate(
-      folder,
-      () => {
-        clearTimeout(timer);
-        timer = setTimeout(() => void rescan(folder), QUIET);
-      },
-      { recursive: true },
+    // @hiaaryan: Watched even when that scan failed: the next change gets another try. Each on
+    // its own, as a folder that is gone refuses to be watched.
+    const watching = await Promise.allSettled(
+      folders.map((folder) =>
+        watchImmediate(folder, changed, { recursive: true }),
+      ),
+    );
+    unwatch = watching.flatMap((each) =>
+      each.status === "fulfilled" ? each.value : [],
     );
   }
 }

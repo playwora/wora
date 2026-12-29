@@ -14,6 +14,7 @@ import { useTauriEvent } from "@/lib/events";
 import { log } from "@/lib/logger";
 import { fetchLyrics, type Lyrics } from "@/lib/lyrics";
 import { useOutput } from "@/lib/output";
+import { useSavedRepeat } from "@/lib/playback";
 
 import { View } from "../lyrics/lyrics";
 import { parseLRC, parseTimed } from "../lyrics/parse";
@@ -50,6 +51,7 @@ function Player() {
   const [panel, setPanel] = useState<PanelKind>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const output = useOutput();
+  useSavedRepeat();
   const [currentPath, setCurrentPath] = useState<string>();
 
   // @hiaaryan: The track the UI is meant to be showing, so a slower reply can be told apart.
@@ -206,7 +208,8 @@ function Player() {
   // @hiaaryan: Unmounted when not shown: a hidden view keeps its timers and frame loop running.
   const words = !reading ? null : !lyrics ? (
     // @hiaaryan: One notice for both states, so the mark stops swaying instead of being swapped.
-    <Notice loading={fetching}>
+    // Fades in as the lyric views and the queue do when the card opens on them.
+    <Notice loading={fetching} className="animate-in duration-500 fade-in-0">
       {fetching
         ? "We are fetching the lyrics for this song."
         : "We could not find any lyrics for this song for now."}

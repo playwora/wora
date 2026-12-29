@@ -1,27 +1,16 @@
 "use client";
 
 import { emit } from "@tauri-apps/api/event";
-import { readDir } from "@tauri-apps/plugin-fs";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 import { commands } from "@/bindings";
 import { migrate } from "@/lib/db/migrate";
 import { db } from "@/lib/db/proxy";
-import { getLibraryFolder } from "@/lib/db/queries";
+import { getLibraryFolders } from "@/lib/db/queries";
 import { log } from "@/lib/logger";
 import { wholePercent } from "@/lib/progress";
-import { follow } from "@/lib/scan";
-
-// @hiaaryan: `exists` is not in `fs:default`; `readDir` is, and failing means it is gone.
-async function reachable(folder: string) {
-  try {
-    await readDir(folder);
-    return true;
-  } catch {
-    return false;
-  }
-}
+import { follow, reachable } from "@/lib/scan";
 
 // @hiaaryan: Module scope, so React's dev double-invoke cannot start two rescans.
 let booted = false;
@@ -41,15 +30,16 @@ export default function Home() {
         await db.run("SELECT 1");
         await migrate();
 
-        const folder = await getLibraryFolder();
-        if (folder !== null && (await reachable(folder))) {
+        // @hiaaryan: One folder still there is a library; drives that are away are waited for.
+        const folders = await getLibraryFolders();
+        if ((await Promise.all(folders.map(reachable))).some(Boolean)) {
           // @hiaaryan: Decided before the scan, or one bad file sends an existing library back to
           // first-run setup.
           destination = "/albums";
 
           // @hiaaryan: Caught up with what changed while shut, then watched until the app quits.
           await follow(
-            folder,
+            folders,
             wholePercent((whole) => void emit("scan-progress", whole)),
           );
         }

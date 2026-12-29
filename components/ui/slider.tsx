@@ -68,7 +68,7 @@ function Slider({
           <SliderBase.Indicator
             className={cn(
               "rounded-full bg-foreground duration-150!",
-              vertical ? "transition-[height] ease-apple" : "wora-ts",
+              vertical ? "transition-[height] ease-out" : "wora-ts",
             )}
           />
         </SliderBase.Track>

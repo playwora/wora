@@ -30,24 +30,31 @@ const CROP = { x: 38.25, y: 51.25, width: 435.5, height: 410 };
 // @hiaaryan: Where the petals' edges meet; they turn about it like a fan.
 const HINGE = "50% 76.16%";
 
+// @hiaaryan: How far shut a petal is: 1 before it opens, and part of the way again at work.
+const SHUT = "(1 - var(--open) + var(--work))";
+
+// @hiaaryan: A loop for one of the two states, each petal `lag` seconds behind the last.
+const loop = (duration: number, lag: number) =>
+  ({ repeat: Infinity, ease: "easeInOut", duration, delay: lag }) as const;
+
 // @hiaaryan: A slow spring with little bounce, so a petal moves as if it had weight.
-const pose = (index: number, loading?: boolean): TargetAndTransition => ({
+const pose = (
+  index: number,
+  loading?: boolean,
+  working?: boolean,
+): TargetAndTransition => ({
   "--open": 1,
   "--sway": loading ? [0, 7, 0, -7, 0] : 0,
+  "--work": working ? [0, 0.45, 0] : 0,
   transition: {
     delay: index * 0.15,
     type: "spring",
     duration: 1.8,
     bounce: 0.3,
     // @hiaaryan: The upper petals trail the bottom one, so it sways and does not just tilt.
-    ...(loading && {
-      "--sway": {
-        repeat: Infinity,
-        ease: "easeInOut",
-        duration: 2.8,
-        delay: index * 0.12,
-      },
-    }),
+    ...(loading && { "--sway": loop(2.8, index * 0.12) }),
+    // @hiaaryan: Each folds part of the way shut and fans out again, one after another.
+    ...(working && { "--work": loop(2.4, index * 0.3) }),
   },
 });
 
@@ -84,13 +91,18 @@ async function draw(svg: SVGSVGElement) {
   return canvas.toDataURL();
 }
 
-// @hiaaryan: Give it a width; the height follows.
+// @hiaaryan: Give it a width; the height follows. It fans open on arrival only with `reveal`,
+// sways while `loading`, and folds and fans while `working`.
 export function Mark({
   className,
+  reveal,
   loading,
+  working,
 }: {
   className?: string;
+  reveal?: boolean;
   loading?: boolean;
+  working?: boolean;
 }) {
   const source = useRef<SVGSVGElement>(null);
   const [petal, setPetal] = useState<string>();
@@ -188,15 +200,15 @@ export function Mark({
               aria-hidden
               viewBox={`${CROP.x} ${CROP.y} ${CROP.width} ${CROP.height}`}
               className="absolute inset-0 size-full overflow-visible"
-              // @hiaaryan: All read from `--open`: nothing shows for the first quarter, solid by
-              // three.
+              // @hiaaryan: All read from how far shut it is: nothing shows for the last quarter,
+              // solid by a quarter.
               style={{
                 transformOrigin: HINGE,
-                transform: `rotate(calc(${fold}deg * (1 - var(--open)) + var(--sway) * 1deg)) scale(calc(0.8 + 0.2 * var(--open)))`,
-                opacity: "calc((var(--open) - 0.25) / 0.5)",
+                transform: `rotate(calc(${fold}deg * ${SHUT} + var(--sway) * 1deg)) scale(calc(1 - 0.2 * ${SHUT}))`,
+                opacity: `calc((0.75 - ${SHUT}) / 0.5)`,
               }}
-              initial={{ "--open": 0, "--sway": 0 }}
-              animate={pose(index, loading)}
+              initial={{ "--open": reveal ? 0 : 1, "--sway": 0, "--work": 0 }}
+              animate={pose(index, loading, working)}
             >
               <image href={petal} transform={at} {...BOX} />
             </motion.svg>

@@ -3,12 +3,18 @@
 import Image from "next/image";
 import { useEffect, useState } from "react";
 
-import { commands, type Details, type TrackMetadata } from "@/bindings";
+import {
+  commands,
+  type Details,
+  type FileTags,
+  type TrackMetadata,
+} from "@/bindings";
 import { Axis, LABEL, type Mark, percent } from "@/components/ui/axis";
 import { Cover } from "@/components/ui/cover";
 import { Notice } from "@/components/ui/notice";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useTauriEvent } from "@/lib/events";
+import { useSignal } from "@/lib/signal";
 import { artSrc, cn, convertTime, quality } from "@/lib/utils";
 
 // @hiaaryan: The ruler: three octaves up from 24 kHz, a name at each and small ticks between.
@@ -16,8 +22,7 @@ const LOWEST = 24000;
 const OCTAVES = 3;
 const PARTS = 4;
 
-const along = (rate: number) =>
-  percent(Math.log2(Math.max(rate, 1) / LOWEST) / OCTAVES);
+const share = (rate: number) => Math.log2(Math.max(rate, 1) / LOWEST) / OCTAVES;
 
 const LADDER = Array.from({ length: OCTAVES * PARTS + 1 }, (_, step): Mark => ({
   at: percent(step / (OCTAVES * PARTS)),
@@ -35,6 +40,69 @@ const merged = (facts: [string, string][]) =>
     ),
     ([name, values]) => [name, [...values].join(", ")],
   );
+
+// @hiaaryan: A level as it is said, in decibels: a factor of a half is "-6.0 dB".
+const decibels = (factor: number | null) =>
+  `${(20 * Math.log10(factor ?? 1)).toFixed(1)} dB`;
+
+// @hiaaryan: The way from the file to the device, a stop for each thing that changes the
+// samples between them. Gold when there is none and the device is wora's alone.
+function Path({ file, kind }: { file: FileTags; kind?: string }) {
+  const signal = useSignal();
+  if (!signal) return null;
+
+  const { device, rate, exclusive, gain, volume, equalised, perfect } = signal;
+  const stops = [
+    [kind ?? "File", `${file.sample_rate / 1000} kHz`],
+    gain !== 1 && ["ReplayGain", decibels(gain)],
+    equalised && ["Equaliser", "On"],
+    volume !== 1 && ["Volume", decibels(volume)],
+    rate !== file.sample_rate && ["Resampled", `To ${rate / 1000} kHz`],
+    [device, `${rate / 1000} kHz, ${exclusive ? "exclusive" : "shared"}`],
+  ].filter((stop) => !!stop);
+
+  return (
+    <section className="flex flex-col gap-5">
+      <h2 className={cn(LABEL, "text-amber-500")}>Path</h2>
+
+      <ol className="ml-0.5 flex flex-col gap-4 pl-[calc(--spacing(5)+1px)]">
+        {stops.map(([name, value]) => (
+          // @hiaaryan: Each stop draws the line to the next, from its dot's middle to that
+          // one's: the gap and the dot's drop further. So the line ends on the last dot.
+          <li
+            key={name}
+            className={cn(
+              "relative flex flex-col gap-1 before:absolute before:top-1.75 before:-bottom-5.75",
+              "before:-left-[calc(--spacing(5)+1px)] before:w-px before:bg-foreground/15",
+              "last:before:hidden",
+            )}
+          >
+            {/* @hiaaryan: A dot on the line, as the ruler above marks the file's rate. */}
+            <span
+              className={cn(
+                "wora-ts absolute top-1 -left-[calc(--spacing(5)+0.5px)] size-1.5 -translate-x-1/2 rounded-full",
+                perfect ? "bg-amber-300" : "bg-foreground",
+              )}
+            />
+            <span className={cn(LABEL, "flex gap-3 text-foreground/30")}>
+              {name}
+              {/* @hiaaryan: The verdict sits by the device, where the samples arrive. */}
+              {name === device ? (
+                <span
+                  data-text="Bit-perfect"
+                  className={perfect ? "wora-shimmer" : undefined}
+                >
+                  {perfect ? "Bit-perfect" : "Not bit-perfect"}
+                </span>
+              ) : null}
+            </span>
+            <span className="text-xs">{value}</span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
 
 // @hiaaryan: The playing file as a plate: what it is, how fine it is, then all it carries.
 export function Info() {
@@ -102,6 +170,7 @@ export function Info() {
             alt=""
             aria-hidden
             fill
+            loading="eager"
             // @hiaaryan: Grown by half from the bottom, so this taller band shows the same third
             // of the cover as the album page's, under the same share of blur.
             className="origin-bottom scale-150 object-cover object-bottom blur-[2.5vw]"
@@ -155,11 +224,21 @@ export function Info() {
           <span
             className="absolute top-1/2 size-1.5 -translate-1/2 rounded-full bg-foreground"
             style={{
-              left: `clamp(-1rem, ${along(file.sample_rate)}, calc(100% + 1rem))`,
+              left: `clamp(-1rem, ${percent(share(file.sample_rate))}, calc(100% + 1rem))`,
             }}
           />
-          <Axis side="below" marks={LADDER} />
+          {/* @hiaaryan: Every tick the file's rate has reached glows. */}
+          <Axis
+            side="below"
+            marks={LADDER}
+            lit={Math.floor(share(file.sample_rate) * OCTAVES * PARTS) + 1}
+          />
         </div>
+
+        <Path
+          file={file}
+          kind={found.details.file.find(([name]) => name === "Format")?.[1]}
+        />
 
         {(["tags", "file"] as const).map((section) =>
           found.details[section].length ? (

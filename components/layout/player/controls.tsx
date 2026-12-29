@@ -3,15 +3,17 @@
 import {
   Backward02Icon,
   Forward02Icon,
-  HeartAddIcon,
   PauseIcon,
   PlayIcon,
+  RepeatIcon,
+  RepeatOne01Icon,
   ShuffleIcon,
 } from "@hugeicons-pro/core-solid-rounded";
 import { HugeiconsIcon } from "@hugeicons/react";
 
 import { commands } from "@/bindings";
 import { Slider, sliderValue } from "@/components/ui/slider";
+import { cycleRepeat, shuffle, useRepeat, useShuffle } from "@/lib/playback";
 import { cn, convertTime } from "@/lib/utils";
 
 export function Buttons({
@@ -25,15 +27,22 @@ export function Buttons({
 }) {
   // @hiaaryan: The outer pair, the skips, then play.
   const [edge, skip, play] = big ? [20, 30, 38] : [14, 18, 20];
+  const shuffling = useShuffle();
+  const repeat = useRepeat();
 
   return (
     <div
       className={cn(
-        "flex items-center justify-center [&>svg]:cursor-pointer [&>svg]:text-foreground/50 [&>svg]:hover:text-foreground",
+        "flex items-center justify-center [&>svg]:cursor-pointer [&>svg]:text-foreground/50 [&>svg]:hover:text-foreground [&>svg[aria-pressed=true]]:text-foreground",
         className,
       )}
     >
-      <HugeiconsIcon icon={ShuffleIcon} size={edge} />
+      <HugeiconsIcon
+        icon={ShuffleIcon}
+        size={edge}
+        aria-pressed={shuffling}
+        onClick={() => void shuffle(!shuffling)}
+      />
       <HugeiconsIcon
         icon={Backward02Icon}
         size={skip}
@@ -56,7 +65,14 @@ export function Buttons({
         size={skip}
         onClick={() => void commands.next()}
       />
-      <HugeiconsIcon icon={HeartAddIcon} size={edge} />
+      {/* @hiaaryan: Off, then the whole queue, then the one track. Keyed as play is above. */}
+      <HugeiconsIcon
+        key={repeat}
+        icon={repeat === "one" ? RepeatOne01Icon : RepeatIcon}
+        size={edge}
+        aria-pressed={repeat !== "off"}
+        onClick={() => void cycleRepeat()}
+      />
     </div>
   );
 }

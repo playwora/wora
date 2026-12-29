@@ -1,10 +1,12 @@
 "use client";
 
 import {
+  Audit01Icon,
   Home01Icon,
   MusicNoteSquare01Icon,
   Playlist02Icon,
   SearchVisualIcon,
+  Settings01Icon,
   Vynil03Icon,
 } from "@hugeicons-pro/core-bulk-rounded";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -53,6 +55,16 @@ const pages: Page[] = [
     icon: Vynil03Icon,
     label: "Songs",
     href: "/songs",
+  },
+  {
+    icon: Audit01Icon,
+    label: "Audit",
+    href: "/audit",
+  },
+  {
+    icon: Settings01Icon,
+    label: "Settings",
+    href: "/settings",
   },
 ];
 

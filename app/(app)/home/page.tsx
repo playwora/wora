@@ -4,7 +4,7 @@ import { Mark } from "@/components/ui/mark";
 export default function Home() {
   return (
     <div className="flex h-full w-full items-center justify-center">
-      <Mark className="w-[min(27rem,47vh)]" />
+      <Mark reveal className="w-[min(27rem,47vh)]" />
     </div>
   );
 }

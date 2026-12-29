@@ -1,21 +1,20 @@
 "use client";
 
-import { motion } from "motion/react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
+import { Notice, PAGE } from "@/components/ui/notice";
 import { type Album, getAlbums } from "@/lib/db/queries";
 import { useLoad } from "@/lib/load";
-import { REVEAL, revealTiming } from "@/lib/motion";
 import { artSrc } from "@/lib/utils";
 import { useWindowedRange } from "@/lib/windowing";
 
 // @hiaaryan: Hoisted, so an unloaded grid is the same array every render.
 const NONE: Album[] = [];
 
-// @hiaaryan: Matches `grid-cols-5` below; drives the left-to-right stagger within a row.
+// @hiaaryan: Matches `grid-cols-5` below.
 const COLUMNS = 5;
 
 // @hiaaryan: Rows held beyond each edge, so a tile is never built or dropped in view.
@@ -24,12 +23,9 @@ const OVERSCAN_ROWS = 2;
 // @hiaaryan: Memoised: crossing a row re-renders the grid, but a tile's own props never change.
 const AlbumTile = memo(function AlbumTile({
   album,
-  index,
   onOpen,
 }: {
   album: Album;
-  // @hiaaryan: Absolute, not the slice offset, so it survives the window moving.
-  index: number;
   onOpen: (id: number) => void;
 }) {
   return (
@@ -38,20 +34,14 @@ const AlbumTile = memo(function AlbumTile({
       aria-label={album.name ?? "Unknown Album"}
       onClick={() => onOpen(album.id)}
     >
-      {/* @hiaaryan: Reveals on scroll, staggered by column so a row arrives left to right. */}
-      <motion.div
-        className="flex w-56 cursor-pointer flex-col"
-        {...REVEAL}
-        transition={revealTiming((index % COLUMNS) * 0.09)}
-      >
-        {/* @hiaaryan: `shadow`, not `drop-shadow`: a filter here nests inside the reveal's blur
-            and re-rasterises the whole cover every frame. Same geometry, no second surface. */}
+      <div className="flex w-56 cursor-pointer flex-col">
+        {/* @hiaaryan: `shadow`, not `drop-shadow`: the same look without a filter's surface. */}
         <div className="relative size-56 rounded-3xl shadow-[0_4px_3px_rgb(0_0_0/0.07),0_2px_2px_rgb(0_0_0/0.06)]">
           <Image
             src={artSrc(album.cover)}
             alt={album.name ?? "Unknown Album"}
             fill
-            // @hiaaryan: The window is the laziness; loading here decodes ahead of the reveal.
+            // @hiaaryan: The window is the laziness, so a cover in it is read at once.
             loading="eager"
             className="rounded-3xl"
           />
@@ -62,14 +52,15 @@ const AlbumTile = memo(function AlbumTile({
             <p className="text-xs text-nowrap">{album.name}</p>
           </div>
         </div>
-      </motion.div>
+      </div>
     </button>
   );
 });
 
 export default function Home() {
   const router = useRouter();
-  const albums = useLoad("albums", getAlbums) ?? NONE;
+  const loaded = useLoad("albums", getAlbums);
+  const albums = loaded ?? NONE;
   // @hiaaryan: Measured rather than derived: a tile is a cover plus an overlapping plate.
   const [pitch, setPitch] = useState(0);
 
@@ -112,7 +103,7 @@ export default function Home() {
   const below = windowed ? Math.max(0, rows - range.start - range.span) : 0;
 
   return (
-    <div className="flex w-full flex-col gap-10">
+    <div className="relative flex min-h-full w-full flex-col gap-10">
       <PageHeader
         title="Albums"
         subtitle={`${albums.length} albums · ${artists} artists`}
@@ -127,15 +118,17 @@ export default function Home() {
           paddingBottom: below * pitch,
         }}
       >
-        {shown.map((album, offset) => (
-          <AlbumTile
-            key={album.id}
-            album={album}
-            index={from + offset}
-            onOpen={open}
-          />
+        {shown.map((album) => (
+          <AlbumTile key={album.id} album={album} onOpen={open} />
         ))}
       </div>
+
+      {/* @hiaaryan: Only once read: before that, none is not yet known to be none. */}
+      {loaded?.length === 0 ? (
+        <Notice className={PAGE}>
+          No albums yet. Add music to your library folder.
+        </Notice>
+      ) : null}
     </div>
   );
 }

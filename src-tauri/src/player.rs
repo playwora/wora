@@ -14,7 +14,7 @@ use rodio::{
     ChannelCount, Decoder, Device, DeviceSinkBuilder, Float, MixerDeviceSink, Player, Sample,
     SampleRate, Source,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use souvlaki::{
     MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig,
 };
@@ -23,8 +23,9 @@ use std::{
     cell::RefCell,
     f64::consts::{SQRT_2, TAU},
     fs::File,
+    io::BufReader,
     sync::{
-        atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering},
         mpsc::{channel, Receiver, Sender},
         Arc, Mutex,
     },
@@ -101,6 +102,9 @@ const BANDS: [f64; 10] = [
 
 // @hiaaryan: Each band's gain in decibels, as the bits of an `f64`, and how often they were
 // set: the audio thread works its filters out again only when that count moves.
+// @hiaaryan: Whether tracks play at the level their ReplayGain tags ask for.
+pub(crate) static REPLAYGAIN: AtomicBool = AtomicBool::new(false);
+
 static GAINS: [AtomicU64; BANDS.len()] = [const { AtomicU64::new(0) }; BANDS.len()];
 static TUNINGS: AtomicUsize = AtomicUsize::new(0);
 
@@ -225,23 +229,52 @@ impl Equalizer {
     }
 }
 
+// @hiaaryan: A track waiting its turn. The deck shares it, and empties it to drop the track.
+type Held<S> = Arc<Mutex<Option<S>>>;
+
 // @hiaaryan: Wraps the decoder, as `EmptyCallback` would resample every boundary. It says when
 // the track starts, equalises what passes through and copies that to the scope.
 struct Tap<S> {
-    inner: S,
+    held: Held<S>,
+    // @hiaaryan: Taken from `held` as the track starts; still `None` then if it was dropped.
+    inner: Option<S>,
     on_start: Option<Box<dyn FnOnce() + Send>>,
+    // @hiaaryan: What its ReplayGain tags multiply it by, which is 1 with none.
+    gain: Sample,
+    // @hiaaryan: Asked of a track before it starts, when the decoder is not here to answer.
+    span: Option<usize>,
+    channels: ChannelCount,
+    rate: SampleRate,
+    duration: Option<Duration>,
     // @hiaaryan: The frame being put together, and which of its channels comes next.
     frame: [Sample; 2],
     channel: u16,
 }
 
-impl<S> Tap<S> {
-    fn new(inner: S, on_start: impl FnOnce() + Send + 'static) -> Self {
+impl<S: Source> Tap<S> {
+    fn new(inner: S, gain: Sample, on_start: impl FnOnce() + Send + 'static) -> Self {
         Self {
-            inner,
+            gain,
+            span: inner.current_span_len(),
+            channels: inner.channels(),
+            rate: inner.sample_rate(),
+            duration: inner.total_duration(),
+            held: Arc::new(Mutex::new(Some(inner))),
+            inner: None,
             on_start: Some(Box::new(on_start)),
             frame: [0.0; 2],
             channel: 0,
+        }
+    }
+
+    // @hiaaryan: The track's turn has come: takes the decoder, unless the deck dropped it. The
+    // lock is kept while it says so, so the deck sees a track as dropped or as playing.
+    fn start(&mut self) {
+        if let (Some(on_start), Ok(mut held)) = (self.on_start.take(), self.held.lock()) {
+            self.inner = held.take();
+            if self.inner.is_some() {
+                on_start();
+            }
         }
     }
 }
@@ -251,12 +284,13 @@ impl<S: Source> Iterator for Tap<S> {
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
-        let sample = self.inner.next()?;
-        if let Some(on_start) = self.on_start.take() {
-            on_start();
-        }
+        self.start();
 
-        let (channels, rate) = (self.inner.channels().get(), self.inner.sample_rate().get());
+        let mut sample = self.inner.as_mut()?.next()?;
+        if REPLAYGAIN.load(Ordering::Relaxed) {
+            sample *= self.gain;
+        }
+        let (channels, rate) = (self.channels.get(), self.rate.get());
         let sample =
             EQUALIZER.with_borrow_mut(|equalizer| equalizer.run(self.channel, sample, rate));
 
@@ -282,34 +316,45 @@ impl<S: Source> Iterator for Tap<S> {
 
     #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
-        self.inner.size_hint()
+        self.inner
+            .as_ref()
+            .map_or((0, None), |inner| inner.size_hint())
     }
 }
 
 impl<S: Source> Source for Tap<S> {
+    // @hiaaryan: A dropped track has started and holds nothing: none left says it is over.
     #[inline]
     fn current_span_len(&self) -> Option<usize> {
-        self.inner.current_span_len()
+        match &self.inner {
+            Some(inner) => inner.current_span_len(),
+            None if self.on_start.is_some() => self.span,
+            None => Some(0),
+        }
     }
 
     #[inline]
     fn channels(&self) -> ChannelCount {
-        self.inner.channels()
+        self.channels
     }
 
     #[inline]
     fn sample_rate(&self) -> SampleRate {
-        self.inner.sample_rate()
+        self.rate
     }
 
     #[inline]
     fn total_duration(&self) -> Option<Duration> {
-        self.inner.total_duration()
+        self.duration
     }
 
+    // @hiaaryan: An output change seeks a track it has only just handed over, before it starts.
     #[inline]
     fn try_seek(&mut self, pos: Duration) -> Result<(), SeekError> {
-        self.inner.try_seek(pos)
+        self.start();
+        self.inner
+            .as_mut()
+            .map_or(Ok(()), |inner| inner.try_seek(pos))
     }
 }
 
@@ -335,6 +380,15 @@ enum MediaUpdate {
     Playback { playing: bool, position: Duration },
 }
 
+// @hiaaryan: What follows the last track, or each one.
+#[derive(Clone, Copy, PartialEq, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Repeat {
+    Off,
+    All,
+    One,
+}
+
 pub(crate) enum PlayerCommand {
     Play,
     Pause,
@@ -346,6 +400,13 @@ pub(crate) enum PlayerCommand {
     Append(Vec<String>),
     Replace(Vec<String>),
     Queue(Sender<QueueSnapshot>),
+    Signal(Sender<Option<Signal>>),
+    // @hiaaryan: Everything after the track sounding, in a new order.
+    Upcoming(Vec<String>),
+    // @hiaaryan: The mode, and with it what follows the track sounding if that changes too.
+    Repeat(Repeat, Option<Vec<String>>),
+    // @hiaaryan: A track's first sample was asked for; `playing` already says which.
+    Started,
     Next,
     Previous,
     // @hiaaryan: Which device plays, and whether it is taken for wora alone and run at each
@@ -378,6 +439,20 @@ pub(crate) fn outputs() -> Vec<Output> {
             })
         })
         .collect()
+}
+
+// @hiaaryan: What stands between the file and the device now. The two levels are factors,
+// 1 when they leave the samples alone.
+#[derive(Serialize, Type)]
+pub(crate) struct Signal {
+    device: String,
+    rate: u32,
+    exclusive: bool,
+    gain: f32,
+    volume: f32,
+    equalised: bool,
+    // @hiaaryan: The device is wora's alone, runs at the file's rate, and nothing is changed.
+    perfect: bool,
 }
 
 // @hiaaryan: The device at `rate`, in the widest format it takes there, so nothing between
@@ -416,6 +491,9 @@ struct Deck {
     queue: Vec<String>,
     // @hiaaryan: The first of them rodio has not been handed yet.
     next: usize,
+    // @hiaaryan: Those it was handed that wait behind the one sounding, to drop them by.
+    ahead: Vec<Held<Decoder<BufReader<File>>>>,
+    repeat: Repeat,
     // @hiaaryan: The queue position sounding now; rodio's own queue exposes no cursor.
     playing: Arc<AtomicUsize>,
     media_tx: Sender<MediaUpdate>,
@@ -507,8 +585,15 @@ impl Deck {
     // @hiaaryan: Hands rodio every queued track that plays without the output changing, each tagged
     // to report when it starts. One at another rate waits for those to play out, then reopens.
     fn fill(&mut self) {
-        while let Some(path) = self.queue.get(self.next).cloned() {
-            // @hiaaryan: `try_from` sets byte length, marks it seekable, and keeps gapless trimming.
+        // @hiaaryan: A repeated track is handed over one play at a time, or it would be forever.
+        let end = match self.repeat {
+            Repeat::One => (self.next + 1).min(self.queue.len()),
+            _ => self.queue.len(),
+        };
+
+        while self.next < end {
+            let path = self.queue[self.next].clone();
+            // @hiaaryan: `try_from` sets byte length, marks it seekable, keeps gapless trimming.
             let Some(decoder) = logged(File::open(&path), format_args!("open {path}"))
                 .and_then(|file| logged(Decoder::try_from(file), format_args!("decode {path}")))
             else {
@@ -530,15 +615,26 @@ impl Deck {
                 self.open(rate);
             }
 
-            let (media_tx, playing, index) =
-                (self.media_tx.clone(), self.playing.clone(), self.next);
+            let (media_tx, commands, playing, index) = (
+                self.media_tx.clone(),
+                self.commands.clone(),
+                self.playing.clone(),
+                self.next,
+            );
             let announced = self.resumed.take() != Some(index);
-            self.player.append(Tap::new(decoder, move || {
+            let tap = Tap::new(decoder, crate::library::gain(&path), move || {
                 playing.store(index, Ordering::Relaxed);
                 if announced {
                     let _ = media_tx.send(MediaUpdate::Track(path));
                 }
-            }));
+                let _ = commands.send(PlayerCommand::Started);
+            });
+
+            // @hiaaryan: The first handed to a silent output is the one that sounds: never dropped.
+            if !self.idle {
+                self.ahead.push(tap.held.clone());
+            }
+            self.player.append(tap);
 
             self.idle = false;
             self.next += 1;
@@ -551,19 +647,94 @@ impl Deck {
         let held = self.next < self.queue.len();
         self.queue.extend(paths);
 
-        if !held {
+        if !held && self.repeat != Repeat::One {
             self.fill();
         }
+    }
+
+    // @hiaaryan: Hands rodio what a repeat puts behind the track sounding: itself, or behind
+    // the last track the whole queue again.
+    fn wrap(&mut self) {
+        let (index, tracks) = (self.playing.load(Ordering::Relaxed), self.queue.len());
+
+        match self.repeat {
+            Repeat::One => self.next = index,
+            Repeat::All if index + 1 == tracks && self.next == tracks => self.next = 0,
+            _ => return,
+        }
+        self.fill();
+    }
+
+    // @hiaaryan: Drops the tracks rodio holds behind the one sounding and hands it what follows
+    // now, in a new order if one is given. The one sounding is never touched.
+    fn follow(&mut self, upcoming: Option<Vec<String>>) {
+        if self.player.empty() {
+            return;
+        }
+
+        for held in self.ahead.drain(..) {
+            drop(held.lock().map(|mut held| held.take()));
+        }
+        // @hiaaryan: A wait for the output to drain may sit among them, and is not acted on.
+        self.batch += 1;
+
+        // @hiaaryan: Read after the drop: a track that started in the meantime is the one playing.
+        let index = self.playing.load(Ordering::Relaxed);
+        if let Some(paths) = upcoming {
+            self.queue.truncate(index + 1);
+            self.queue.extend(paths);
+        }
+
+        if self.repeat != Repeat::One {
+            self.next = index + 1;
+            self.fill();
+        }
+        self.wrap();
     }
 
     // @hiaaryan: Drops what rodio holds and hands it the queue again from `from`.
     fn restart(&mut self, from: usize) {
         // @hiaaryan: `stop` not `clear`: appending drains a stopped queue but races a clear.
         self.player.stop();
+        self.ahead.clear();
         self.batch += 1;
         self.idle = true;
+        // @hiaaryan: Said now and not when it starts, as what follows is worked out from it.
+        self.playing.store(from, Ordering::Relaxed);
         self.next = from;
         self.fill();
+    }
+
+    // @hiaaryan: `None` with no output open or nothing queued.
+    fn signal(&self) -> Option<Signal> {
+        let rate = self.sink.as_ref()?.config().sample_rate();
+        let path = self.queue.get(self.playing.load(Ordering::Relaxed))?;
+
+        let host = cpal::default_host();
+        let chosen = self.device.as_ref().and_then(|id| host.device_by_id(id));
+        let device = chosen.or_else(|| host.default_output_device())?;
+
+        let gain = if REPLAYGAIN.load(Ordering::Relaxed) {
+            crate::library::gain(path)
+        } else {
+            1.0
+        };
+        let volume = self.player.volume();
+        let flat = |gain: &AtomicU64| f64::from_bits(gain.load(Ordering::Relaxed)) == 0.0;
+        let (exclusive, equalised) = (self.claim.is_some(), !GAINS.iter().all(flat));
+
+        Some(Signal {
+            device: device.description().ok()?.name().to_owned(),
+            rate: rate.get(),
+            exclusive,
+            gain,
+            volume,
+            equalised,
+            perfect: exclusive
+                && self.rate == Some(rate)
+                && (gain, volume) == (1.0, 1.0)
+                && !equalised,
+        })
     }
 
     // @hiaaryan: rodio waits for the audio callback to carry a seek out. With no output there
@@ -603,6 +774,9 @@ impl Deck {
                     index: self.playing.load(Ordering::Relaxed) as u32,
                 });
             }
+            PlayerCommand::Signal(reply) => {
+                let _ = reply.send(self.signal());
+            }
             PlayerCommand::Position(reply) => {
                 let _ = reply.send(self.player.get_pos().as_secs_f64());
             }
@@ -617,9 +791,8 @@ impl Deck {
             // @hiaaryan: Selecting a track drops whatever was queued, as Spotify and Music do.
             PlayerCommand::Replace(paths) => {
                 self.queue.clear();
-                self.playing.store(0, Ordering::Relaxed);
 
-                // @hiaaryan: Play the first track now; queueing the album first delayed it by every probe.
+                // @hiaaryan: The first track plays now, and does not wait on the rest being probed.
                 let mut paths = paths.into_iter();
                 self.queue.extend(paths.next());
                 self.restart(0);
@@ -628,6 +801,24 @@ impl Deck {
                     self.set_playing(true, Duration::ZERO);
                     // @hiaaryan: Well before the first track ends, so the boundary stays gapless.
                     self.push(paths);
+                }
+            }
+            PlayerCommand::Upcoming(paths) => self.follow(Some(paths)),
+            PlayerCommand::Repeat(repeat, upcoming) => {
+                self.repeat = repeat;
+                self.follow(upcoming);
+            }
+            PlayerCommand::Started => {
+                // @hiaaryan: The ones that have had their turn hold nothing any more.
+                self.ahead
+                    .retain(|held| held.lock().is_ok_and(|held| held.is_some()));
+                self.wrap();
+            }
+            // @hiaaryan: A repeated track has only itself behind it, so the next is started afresh.
+            PlayerCommand::Next if self.repeat == Repeat::One => {
+                let index = self.playing.load(Ordering::Relaxed) + 1;
+                if index < self.queue.len() {
+                    self.restart(index);
                 }
             }
             // @hiaaryan: Leaves the rest of the queue intact, so the next boundary stays gapless.
@@ -818,6 +1009,8 @@ impl PlayerHandle {
                 player: Player::new().0,
                 queue: Vec::new(),
                 next: 0,
+                ahead: Vec::new(),
+                repeat: Repeat::Off,
                 playing: Arc::default(),
                 media_tx,
                 commands: drained,
@@ -874,6 +1067,7 @@ pub(crate) type PlayerState = Mutex<Option<PlayerHandle>>;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rodio::buffer::SamplesBuffer;
 
     // @hiaaryan: The loudest a full-scale tone at `frequency` comes out, once it has settled.
     fn heard(frequency: f64) -> Sample {
@@ -884,8 +1078,36 @@ mod tests {
         (0..96000).map(run).skip(48000).fold(0.0, Sample::max)
     }
 
+    // @hiaaryan: The gains are the whole program's, so the tests that pass sound take turns.
+    static GAINS_TURN: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn a_dropped_track_is_passed_over_and_never_starts() {
+        let _turn = GAINS_TURN.lock();
+        let (player, output) = Player::new();
+        let started = Arc::new(AtomicUsize::new(0));
+
+        let taps = [1.0, 2.0, 3.0].map(|level| {
+            let (started, mono) = (started.clone(), ChannelCount::new(1).unwrap());
+            let sound = SamplesBuffer::new(mono, SampleRate::new(48000).unwrap(), [level; 4]);
+            Tap::new(sound, 1.0, move || {
+                started.fetch_add(1, Ordering::Relaxed);
+            })
+        });
+        let second = taps[1].held.clone();
+        for tap in taps {
+            player.append(tap);
+        }
+        second.lock().unwrap().take();
+
+        let heard: Vec<Sample> = output.take(8).collect();
+        assert_eq!(heard, [1.0, 1.0, 1.0, 1.0, 3.0, 3.0, 3.0, 3.0]);
+        assert_eq!(started.load(Ordering::Relaxed), 2);
+    }
+
     #[test]
     fn boosts_stay_under_full_scale_and_flat_is_untouched() {
+        let _turn = GAINS_TURN.lock();
         equalize(&[12.0; 10]);
         assert!((heard(1000.0) - 1.0).abs() < 0.01 && heard(1414.0) < 1.01);
 

@@ -18,7 +18,20 @@ export const TOGGLE =
   "wora-ts relative flex cursor-pointer text-foreground/50 outline-none data-active:text-foreground";
 
 // @hiaaryan: The same, with a line that grows in above the pill while on.
-export const MARKED = `${TOGGLE} after:absolute after:inset-x-0.5 after:-top-3.5 after:h-0.5 after:scale-x-0 after:rounded-full after:bg-foreground after:opacity-0 after:transition-[opacity,scale] after:duration-300 after:ease-apple data-active:after:scale-x-100 data-active:after:opacity-100`;
+export const MARKED = `${TOGGLE} after:absolute after:inset-x-0.5 after:-top-3.5 after:h-0.5 after:scale-x-0 after:rounded-full after:bg-foreground after:opacity-0 after:transition-[opacity,scale] after:duration-300 after:ease-out data-active:after:scale-x-100 data-active:after:opacity-100`;
+
+// @hiaaryan: The one surface that pops open, and how: every menu and panel grows from where
+// it was opened and fades, quickly, on the same curve.
+export const POPUP =
+  "flex origin-(--transform-origin) flex-col rounded-3xl border-b-2 border-foreground/10 bg-neutral-900 transition-[scale,opacity] duration-200 ease-out outline-none data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0";
+
+// @hiaaryan: A menu and one of its rows, the same wherever one opens.
+export const MENU = `${POPUP} max-h-[50vh] min-w-56 overflow-y-auto p-1.5`;
+
+export const MENU_ITEM =
+  "wora-ts flex cursor-pointer items-center justify-between gap-6 rounded-2xl px-3 py-2 text-xs text-foreground/70 outline-none data-highlighted:bg-foreground/10 data-highlighted:text-foreground";
+
+export const MENU_RULE = "mx-3 my-1.5 h-px shrink-0 bg-foreground/10";
 
 export function Pill({
   className,

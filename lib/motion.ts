@@ -8,14 +8,14 @@ export const REVEAL = {
 
 const REVEAL_DURATION = 0.75;
 
-// @hiaaryan: `--ease-apple` from globals.css, in the tuple form motion wants.
-const REVEAL_EASE: [number, number, number, number] = [0.25, 1, 0.5, 1];
+// @hiaaryan: `--ease-out` from globals.css, in the tuple form motion wants.
+export const EASE_OUT: [number, number, number, number] = [0.25, 1, 0.5, 1];
 
 // @hiaaryan: The reveal's timing, so no caller restates it. `delay` is the stagger.
 export const revealTiming = (delay = 0) => ({
   duration: REVEAL_DURATION,
   delay,
-  ease: REVEAL_EASE,
+  ease: EASE_OUT,
 });
 
 // @hiaaryan: The same reveal on mount, for short lists where scroll-triggering risks re-firing.

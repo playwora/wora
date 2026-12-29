@@ -9,8 +9,11 @@ import Image from "next/image";
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { commands } from "@/bindings";
+import { Notice } from "@/components/ui/notice";
 import { getSongsByPaths, type QueueSong } from "@/lib/db/queries";
+import { useTauriEvent } from "@/lib/events";
 import { log } from "@/lib/logger";
+import { useRepeat, useShuffle } from "@/lib/playback";
 import { artSrc, convertTime } from "@/lib/utils";
 
 const SLIDE_MS = 1200;
@@ -51,7 +54,7 @@ function Marker({
         filter: hidden ? "blur(" + LABEL_BLUR + "px)" : "blur(0px)",
         transitionProperty: "opacity, filter",
         transitionDuration: (hidden ? LABEL_HIDE_MS : LABEL_SHOW_MS) + "ms",
-        transitionTimingFunction: hidden ? "ease-in" : "ease-out",
+        transitionTimingFunction: hidden ? "ease-in" : "var(--ease-out)",
       }}
       className="pointer-events-none absolute left-0 flex items-center gap-1.5 pl-4 font-mono text-xs text-foreground/30"
     >
@@ -109,6 +112,11 @@ export const Queue = memo(function Queue({
   open: boolean;
   currentPath?: string;
 }) {
+  const shuffling = useShuffle();
+  const repeat = useRepeat();
+  // @hiaaryan: Counts the tracks added to the end, each a reason to read the queue again.
+  const [added, setAdded] = useState(0);
+  useTauriEvent("queue-change", () => setAdded((count) => count + 1));
   const [paths, setPaths] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
   const [songs, setSongs] = useState<Map<string, QueueSong>>(new Map());
@@ -158,7 +166,8 @@ export const Queue = memo(function Queue({
     return () => {
       cancelled = true;
     };
-  }, [open, currentPath]);
+    // @hiaaryan: The last three change the queue under the same track, so it is read again.
+  }, [open, currentPath, shuffling, repeat, added]);
 
   // @hiaaryan: The card hides but never unmounts, so closing has to reset this.
   useEffect(() => {
@@ -255,6 +264,11 @@ export const Queue = memo(function Queue({
           </div>
         ))}
       </div>
+
+      {/* @hiaaryan: Only before anything has played: with a track on, no rows is not read yet. */}
+      {currentPath || paths.length ? null : (
+        <Notice>Your queue is empty. Play a song to fill it.</Notice>
+      )}
 
       {index > 0 ? (
         <Marker

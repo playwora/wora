@@ -27,7 +27,13 @@ export const commands = {
 	output: (device: string | null, exclusive: boolean, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("output", { device, exclusive }, options)),
 	scope: (end: number | null, options?: InvokeOptions) => __TAURI_INVOKE<unknown>("scope", { end }, options),
 	equalize: (gains: (number | null)[], options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("equalize", { gains }, options)),
+	upcoming: (paths: string[], options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("upcoming", { paths }, options)),
+	repeat: (mode: Repeat, upcoming: string[] | null, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("repeat", { mode, upcoming }, options)),
+	replaygain: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("replaygain", { on }, options),
 	details: (path: string, options?: InvokeOptions) => typedError<Details, string>(__TAURI_INVOKE("details", { path }, options)),
+	analyse: (folders: string[], options?: InvokeOptions) => __TAURI_INVOKE<void>("analyse", { folders }, options),
+	audit: (options?: InvokeOptions) => __TAURI_INVOKE<([string, Analysis])[]>("audit", undefined, options),
+	signal: (options?: InvokeOptions) => typedError<Signal | null, string>(__TAURI_INVOKE("signal", undefined, options)),
 };
 
 /** Built-in Tauri events */
@@ -73,6 +79,18 @@ export type AlbumTags = {
 	year: number,
 };
 
+export type Analysis = {
+	stamp: number | null,
+	loudness: number | null,
+	peak: number | null,
+	range: number | null,
+	clipped: number,
+	cutoff: number,
+	rate: number,
+	lossless: boolean,
+	padded: boolean,
+};
+
 export type Details = {
 	file: ([string, string])[],
 	tags: ([string, string])[],
@@ -108,6 +126,18 @@ export type Output = {
 export type QueueSnapshot = {
 	paths: string[],
 	index: number,
+};
+
+export type Repeat = "off" | "all" | "one";
+
+export type Signal = {
+	device: string,
+	rate: number,
+	exclusive: boolean,
+	gain: number | null,
+	volume: number | null,
+	equalised: boolean,
+	perfect: boolean,
 };
 
 export type TrackMetadata = TrackMetadata_Serialize | TrackMetadata_Deserialize;

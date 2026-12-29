@@ -35,7 +35,8 @@ image = { version = "0.25.10", default-features = false, features = [
 specta = "=2.0.0-rc.29"
 specta-typescript = "0.0.16"
 tauri-specta = { version = "=2.0.0-rc.30", features = ["derive", "typescript"] }
-rodio = "0.23.0"
+# @hiaaryan: AIFF and Apple Lossless are not among the formats it decodes by default.
+rodio = { version = "0.23.0", features = ["symphonia-aiff", "symphonia-alac"] }
 souvlaki = "0.9.3"
 url = "2.5.9"
 discord-rich-presence = "1.2.0"
@@ -43,6 +44,8 @@ reqwest = { version = "0.13", features = ["blocking", "json"] }
 # @hiaaryan: Tauri has no keep-awake of its own, and the web view's wake lock is refused on
 # macOS. This is the one request each of the three systems takes, behind one type.
 keepawake = "0.6.1"
+ebur128 = "0.1"
+serde_json = "1"
 
 # @hiaaryan: For the two questions in `window.rs` only AppKit can answer; already in the tree via tao.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -58,15 +61,14 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
   "CFString",
 ] }
 
-# @hiaaryan: Unoptimised image decoding is unusable: 5.1s for one 3000x3000 cover in debug.
-[profile.dev.package.image]
+# @hiaaryan: Every dependency, as decoding is unusable without: 5.1s for one 3000x3000 cover
+# in debug, and hours to hear a library through.
+[profile.dev.package."*"]
 opt-level = 3
 
-[profile.dev.package.zune-jpeg]
-opt-level = 3
-
-[profile.dev.package.png]
-opt-level = 3
+# @hiaaryan: And wora's own code a little, which hears a file six times faster for it.
+[profile.dev]
+opt-level = 1
 
 # @hiaaryan: Host-only, nothing to do with speed. Stripped, sqlx-macros' LINKEDIT string pool
 # lands on a 4-byte offset that macOS 27's dyld refuses to load. Drop once the toolchain pads.

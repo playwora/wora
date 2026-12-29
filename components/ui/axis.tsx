@@ -33,18 +33,21 @@ const AXES = {
 } as const;
 
 // @hiaaryan: Nothing here is moved by a transform, so every tick lands on whole pixels.
+// The first `lit` ticks glow gold one after another, as a wave.
 export function Axis({
   side,
   marks,
+  lit = 0,
 }: {
   side: keyof typeof AXES;
   marks: Mark[];
+  lit?: number;
 }) {
   const [box, mark, edge, main, small] = AXES[side];
 
   return (
     <div className={cn("pointer-events-none absolute", box)}>
-      {marks.map(({ at, name }) => (
+      {marks.map(({ at, name }, index) => (
         <div
           key={at}
           className={cn("absolute flex items-center gap-1.5", mark)}
@@ -56,7 +59,9 @@ export function Axis({
               name === undefined
                 ? [small, "bg-foreground/15"]
                 : [main, "bg-amber-500"],
+              index < lit && "wora-glow",
             )}
+            style={{ animationDelay: `${index * 150}ms` }}
           />
           <span className="font-mono text-[9px] whitespace-nowrap">{name}</span>
         </div>

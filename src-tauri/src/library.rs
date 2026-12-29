@@ -2,11 +2,12 @@
 
 use image::{codecs::jpeg::JpegEncoder, imageops::FilterType};
 use lofty::{
+    config::ParseOptions,
     file::{AudioFile, FileType, TaggedFileExt},
     picture::Picture,
     prelude::{Accessor, ItemKey},
     probe::Probe,
-    tag::ItemValue,
+    tag::{ItemValue, Tag},
 };
 use serde::Serialize;
 use specta::Type;
@@ -24,7 +25,7 @@ use tauri::{AppHandle, Manager};
 use crate::logged;
 
 // @hiaaryan: The kinds of file wora plays, told by extension.
-const AUDIO: [&str; 6] = ["mp3", "wav", "ogg", "flac", "aac", "m4a"];
+const AUDIO: [&str; 8] = ["mp3", "wav", "ogg", "flac", "aac", "m4a", "aiff", "aif"];
 
 // @hiaaryan: An audio file and when it last changed, in milliseconds. A scan compares the
 // stamp with the one it kept, and reads the file again only when the two differ.
@@ -126,7 +127,7 @@ fn is_hi_res(bit_depth: Option<u8>, sample_rate: Option<u32>) -> bool {
 }
 
 // @hiaaryan: Whether the codec is lossless; MP4 is ambiguous so bit depth stands in.
-fn is_lossless(file_type: FileType, bit_depth: Option<u8>) -> bool {
+pub(crate) fn is_lossless(file_type: FileType, bit_depth: Option<u8>) -> bool {
     match file_type {
         FileType::Flac | FileType::Wav | FileType::Aiff | FileType::Ape | FileType::WavPack => true,
         FileType::Mp4 => bit_depth.is_some(),
@@ -252,11 +253,64 @@ pub(crate) fn read_metadata(app: &AppHandle, path: &str) -> Result<TrackMetadata
     Ok(TrackMetadata { file, tags, cover })
 }
 
+// @hiaaryan: What ReplayGain multiplies a track by: its tags' word, the album's pair before
+// its own, or else what it measured at. A boost stops where the peak would clip.
+pub(crate) fn gain(path: &str) -> f32 {
+    let options = ParseOptions::new()
+        .read_properties(false)
+        .read_cover_art(false);
+    let tagged = Probe::open(path).and_then(|probe| probe.options(options).read());
+
+    // @hiaaryan: Written as "-7.52 dB", and the peak as a bare number.
+    let number = |key| {
+        let unit = |letter: char| letter.is_alphabetic() || letter == ' ';
+        let read = |tag: &Tag| tag.get_string(key)?.trim_end_matches(unit).parse().ok();
+        tagged
+            .iter()
+            .flat_map(|tagged| tagged.tags())
+            .find_map(read)
+    };
+
+    [
+        (ItemKey::ReplayGainAlbumGain, ItemKey::ReplayGainAlbumPeak),
+        (ItemKey::ReplayGainTrackGain, ItemKey::ReplayGainTrackPeak),
+    ]
+    .into_iter()
+    .find_map(|(gain, peak)| {
+        let (decibels, peak): (f32, f32) = (number(gain)?, number(peak).unwrap_or(1.0));
+        Some(10f32.powf(decibels / 20.0).min(peak.recip()))
+    })
+    .or_else(|| crate::analysis::level(path))
+    .unwrap_or(1.0)
+}
+
 // @hiaaryan: All a file says about itself, as names and values ready to show.
 #[derive(Serialize, Type)]
 pub struct Details {
     pub file: Vec<(String, String)>,
     pub tags: Vec<(String, String)>,
+}
+
+// @hiaaryan: What the file measured at, once it has been heard through.
+fn measured(path: &str) -> [(&'static str, Option<String>); 4] {
+    let heard = crate::analysis::of(path).filter(|heard| heard.peak > 0.0);
+    let said = |say: fn(&crate::analysis::Analysis) -> String| heard.as_ref().map(say);
+
+    [
+        (
+            "Loudness",
+            said(|heard| format!("{:.1} LUFS", heard.loudness)),
+        ),
+        (
+            "Peak",
+            said(|heard| format!("{:.1} dBFS", 20.0 * heard.peak.log10())),
+        ),
+        (
+            "Dynamic Range",
+            said(|heard| format!("DR {:.0}", heard.range)),
+        ),
+        ("Clipped", said(|heard| format!("{} times", heard.clipped))),
+    ]
 }
 
 pub(crate) fn details(path: &str) -> Result<Details, String> {
@@ -324,6 +378,7 @@ pub(crate) fn details(path: &str) -> Result<Details, String> {
         ("Cover", cover),
     ]
     .into_iter()
+    .chain(measured(path))
     .filter_map(|(name, value)| Some((name.to_owned(), value?)))
     .collect();
 

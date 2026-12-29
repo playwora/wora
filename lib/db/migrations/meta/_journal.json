@@ -29,6 +29,13 @@
       "when": 1798294421169,
       "tag": "0003_slimy_speed",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798495638013,
+      "tag": "0004_exotic_nomad",
+      "breakpoints": true
     }
   ]
 }

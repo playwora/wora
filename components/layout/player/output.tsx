@@ -1,19 +1,43 @@
 "use client";
 
 import { Menu } from "@base-ui/react/menu";
+import { Switch } from "@base-ui/react/switch";
 import { Speaker01Icon, Tick02Icon } from "@hugeicons-pro/core-bulk-rounded";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { memo, useCallback, useEffect, useState } from "react";
 
 import { commands, type Output as Device } from "@/bindings";
 import { chooseOutput, type OutputChoice } from "@/lib/output";
+import { saved } from "@/lib/saved";
+import { useSignal } from "@/lib/signal";
+import { cn } from "@/lib/utils";
 
-import { MARKED } from "./pill";
-
-const ITEM =
-  "wora-ts flex cursor-pointer items-center justify-between gap-6 rounded-2xl px-3 py-2 text-xs text-foreground/70 outline-none data-highlighted:bg-foreground/10 data-highlighted:text-foreground";
+import { MARKED, MENU, MENU_ITEM as ITEM, MENU_RULE } from "./pill";
 
 const TICK = <HugeiconsIcon icon={Tick02Icon} size={14} />;
+
+const [useReplayGain, setReplayGain] = saved("wora:replaygain", false);
+
+// @hiaaryan: A menu row that is on or off. The row is what is clicked and reached by key;
+// the switch only shows it, so it takes no click or focus of its own.
+function Toggle({
+  children,
+  ...props
+}: React.ComponentProps<typeof Menu.CheckboxItem>) {
+  return (
+    <Menu.CheckboxItem className={ITEM} {...props}>
+      {children}
+      <Switch.Root
+        checked={props.checked}
+        readOnly
+        tabIndex={-1}
+        className="pointer-events-none flex h-4 w-7 rounded-full bg-foreground/15 p-0.5 transition-colors duration-300 ease-out data-checked:bg-foreground"
+      >
+        <Switch.Thumb className="size-3 rounded-full bg-foreground transition-[translate,background-color] duration-300 ease-out data-checked:translate-x-3 data-checked:bg-background" />
+      </Switch.Root>
+    </Menu.CheckboxItem>
+  );
+}
 
 export const Output = memo(function Output({
   choice,
@@ -30,6 +54,11 @@ export const Output = memo(function Output({
     [],
   );
 
+  const signal = useSignal();
+  const levelled = useReplayGain();
+  // @hiaaryan: The backend starts without it, and hears of it here on launch and on a change.
+  useEffect(() => void commands.replaygain(levelled), [levelled]);
+
   // @hiaaryan: Read before the first open, so the menu opens at full size, and again on every open.
   useEffect(load, [load]);
 
@@ -38,7 +67,9 @@ export const Output = memo(function Output({
       <Menu.Trigger
         aria-label="Audio output"
         data-active={choice.exclusive || undefined}
-        className={MARKED}
+        // @hiaaryan: The line over it turns gold while the samples reach the device untouched.
+        data-perfect={signal?.perfect || undefined}
+        className={cn(MARKED, "data-perfect:after:bg-amber-300")}
       >
         <HugeiconsIcon icon={Speaker01Icon} size={16} />
       </Menu.Trigger>
@@ -50,7 +81,7 @@ export const Output = memo(function Output({
           sideOffset={20}
           className="z-9999"
         >
-          <Menu.Popup className="flex max-h-[50vh] min-w-56 origin-(--transform-origin) flex-col overflow-y-auto rounded-3xl border-b-2 border-foreground/10 bg-foreground/10 p-1.5 backdrop-blur-3xl transition-[scale,opacity] duration-300 ease-apple outline-none data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0">
+          <Menu.Popup className={MENU}>
             <Menu.RadioGroup
               value={choice.device ?? ""}
               onValueChange={(device: string) =>
@@ -74,18 +105,20 @@ export const Output = memo(function Output({
               ))}
             </Menu.RadioGroup>
 
-            <Menu.Separator className="mx-3 my-1.5 h-px shrink-0 bg-foreground/10" />
+            <Menu.Separator className={MENU_RULE} />
 
-            <Menu.CheckboxItem
+            <Toggle
               checked={choice.exclusive}
               onCheckedChange={(exclusive) =>
                 chooseOutput({ ...choice, exclusive })
               }
-              className={ITEM}
             >
               Exclusive mode
-              <Menu.CheckboxItemIndicator>{TICK}</Menu.CheckboxItemIndicator>
-            </Menu.CheckboxItem>
+            </Toggle>
+
+            <Toggle checked={levelled} onCheckedChange={setReplayGain}>
+              ReplayGain
+            </Toggle>
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>
