@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "wora",
-  "version": "0.1.0",
+  "version": "../package.json",
   "identifier": "wora",
   "build": {
     "frontendDist": "../out",

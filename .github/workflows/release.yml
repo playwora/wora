@@ -1,13 +1,32 @@
 name: release
 
-# @hiaaryan: Built on a version tag, or by hand from the Actions tab.
+# @hiaaryan: Runs when package.json reaches main, and builds only if its version has no
+# release yet. Run by hand from the Actions tab, it builds the current version again.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+    paths: [package.json]
   workflow_dispatch:
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.read.outputs.tag }}
+      fresh: ${{ steps.read.outputs.fresh }}
+    steps:
+      - uses: actions/checkout@v4
+      # @hiaaryan: A release leaves its tag behind, so a version with no tag is a new one.
+      - id: read
+        run: |
+          tag="v$(jq -r .version package.json)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          git ls-remote --exit-code --tags origin "refs/tags/$tag" ||
+            echo "fresh=true" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: version
+    if: needs.version.outputs.fresh == 'true' || github.event_name == 'workflow_dispatch'
     permissions:
       contents: write
     strategy:
@@ -33,13 +52,13 @@ jobs:
       - run: bun install --frozen-lockfile
         env:
           HUGEICONS_KEY: ${{ secrets.HUGEICONS_KEY }}
-      # @hiaaryan: Makes the release for the version in tauri.conf.json and adds each bundle.
+      # @hiaaryan: Makes the release for that version, if there is none, and adds each bundle.
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # @hiaaryan: Signed ad hoc: unsigned, an Apple silicon Mac calls the download damaged.
           APPLE_SIGNING_IDENTITY: "-"
         with:
-          tagName: v__VERSION__
-          releaseName: Wora v__VERSION__
+          tagName: ${{ needs.version.outputs.tag }}
+          releaseName: Wora ${{ needs.version.outputs.tag }}
           releaseDraft: false
