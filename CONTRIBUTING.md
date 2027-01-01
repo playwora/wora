@@ -1,4 +1,4 @@
-# 🤝 Contributing to Wora
+## 🤝 Contributing to Wora
 
 Thank you for thinking of contributing to **Wora**. This guide gets you from a
 clone to a pull request.
