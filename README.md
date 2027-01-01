@@ -2,7 +2,7 @@
   <img src="src-tauri/icons/128x128@2x.png" width="128" alt="Wora" />
 </p>
 
-<h1 align="center">Wora</h1>
+<h3 align="center">Wora</h3>
 
 <p align="center">A beautiful player for audiophiles.</p>
 
@@ -89,8 +89,6 @@ setup, the checks a change has to pass and how to send it. Please also read the
 
 Join the [Discord server](https://discord.gg/CrAbAYMGCe) to follow along, ask
 for help or show what you are listening to.
-
----
 
 <br />
 <a href="https://vercel.com/oss">
