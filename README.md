@@ -2,10 +2,6 @@
   <img src="src-tauri/icons/128x128@2x.png" width="128" alt="Wora" />
 </p>
 
-<h3 align="center">Wora</h3>
-
-<p align="center">A beautiful player for audiophiles.</p>
-
 <p align="center">
   <a href="https://github.com/playwora/wora/actions/workflows/release.yml"><img alt="Release" src="https://img.shields.io/github/actions/workflow/status/playwora/wora/release.yml"></a>
   <a href="https://github.com/playwora/wora/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/playwora/wora/total?style=flat"></a>
@@ -14,9 +10,10 @@
   <a href="https://github.com/playwora/wora/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/playwora/wora?style=flat"></a>
 </p>
 
-## ⭐️ What it is
+## 🎧 Wora
 
-**Wora** is an open-source music player for the files you own. It plays them
+**Wora** is a beautiful player for audiophiles: an open-source music player for
+the files you own. It plays them
 untouched, shows you what is actually in them, and looks good doing it.
 
 This is the new Wora, rewritten from the ground up in Rust with
