@@ -24,11 +24,11 @@ import { getSongsByPaths, type QueueSong } from "@/lib/db/queries";
 import { useTauriEvent } from "@/lib/events";
 import { centred, SLIDE, useFreeScroll, wait } from "@/lib/free-scroll";
 import { log } from "@/lib/logger";
+import { FADE_IN } from "@/lib/motion";
 import { albumsIn, follow, useRepeat, useShuffle } from "@/lib/playback";
 import { artSrc, basename, cn, convertTime } from "@/lib/utils";
 
 const FADE_MS = 1800;
-const FADE_EASE = "cubic-bezier(0.25, 0.1, 0.25, 1)";
 
 // @hiaaryan: From the playing row's edge to a marker, which leaves as much on its far side:
 // the marker is a 16px line in the middle of the gap and the air around that row.
@@ -65,7 +65,7 @@ const REMOVE = (
     type="button"
     data-remove
     aria-label="Remove from queue"
-    className="absolute top-1/2 right-3 -translate-y-1/2 cursor-pointer p-1 text-red-500 opacity-0 transition-opacity duration-200 ease-out group-hover/row:opacity-60 hover:opacity-100! focus-visible:opacity-100"
+    className="absolute top-1/2 right-3 -translate-y-1/2 cursor-pointer p-1 text-red-500 opacity-0 transition-opacity duration-200 group-hover/row:opacity-60 hover:opacity-100! focus-visible:opacity-100"
   >
     <HugeiconsIcon icon={Delete01Icon} size={14} />
   </button>
@@ -111,7 +111,7 @@ const lit = (on: boolean): React.CSSProperties => ({
   opacity: on ? 1 : 0.4,
   transitionProperty: "opacity",
   transitionDuration: `${FADE_MS}ms`,
-  transitionTimingFunction: FADE_EASE,
+  transitionTimingFunction: "ease",
 });
 
 const ROW = "group/row relative flex w-full items-center gap-3 px-4 py-2";
@@ -121,7 +121,7 @@ const SMALL = "mt-1.5 font-mono text-[10px] text-foreground/30";
 // @hiaaryan: A queued album's line, down the middle of where a cover goes, lit with its
 // row. Solid, never see-through, to be seen over any cover's colours.
 const INK =
-  "border-neutral-500 transition-colors duration-1000 ease-out group-data-active/row:border-neutral-300";
+  "border-neutral-500 transition-colors duration-1000 group-data-active/row:border-neutral-300";
 const LINE = `absolute w-px border-l ${INK}`;
 
 // @hiaaryan: Memoised: the column re-renders whenever the shared offset moves, but a row's own
@@ -625,7 +625,7 @@ export const Queue = memo(function Queue({
     <div
       ref={container}
       // @hiaaryan: Restarts whenever the panel leaves `display: none`, so the card fades in on open.
-      className="relative h-full w-full animate-in overflow-hidden duration-500 fade-in-0"
+      className={`${FADE_IN} relative h-full w-full overflow-hidden`}
       {...(lift ? null : handlers)}
     >
       <div

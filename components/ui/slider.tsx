@@ -59,7 +59,7 @@ export function Slider({
               stops clipping a bar parked outside it while that bar fades. */}
           <div
             className={cn(
-              "absolute inset-0 bg-foreground/15 opacity-0 transition-opacity duration-300 group-hover/slider:opacity-100",
+              "absolute inset-0 bg-foreground/15 opacity-0 transition-opacity group-hover/slider:opacity-100",
               vertical
                 ? "[clip-path:inset(calc(100%_-_var(--pointer,0%))_0_0_0_round_1rem)]"
                 : "[clip-path:inset(0_calc(100%_-_var(--pointer,0%))_0_0_round_1rem)]",
@@ -68,7 +68,7 @@ export function Slider({
           <SliderBase.Indicator
             className={cn(
               "rounded-full bg-foreground duration-150!",
-              vertical ? "transition-[height] ease-out" : "wora-ts",
+              vertical ? "transition-[height]" : "wora-ts",
             )}
           />
         </SliderBase.Track>

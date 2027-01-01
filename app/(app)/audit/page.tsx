@@ -149,7 +149,7 @@ function Spread({
               style={{ left: percent(step / (high - low)) }}
             >
               <span
-                className="w-[3px] shrink-0 rounded-t-full bg-foreground/70 transition-[height] duration-500 ease-out"
+                className="w-[3px] shrink-0 rounded-t-full bg-foreground/70 transition-[height] duration-500"
                 style={{ height: percent(count / most) }}
               />
             </div>
@@ -229,7 +229,7 @@ export default function Audit() {
                 <Logo working className="w-56" />
                 <div className="relative mx-8 mb-10 self-stretch">
                   <span
-                    className="absolute top-1/2 z-10 size-1.5 -translate-1/2 rounded-full bg-foreground transition-[left] duration-500 ease-out"
+                    className="absolute top-1/2 z-10 size-1.5 -translate-1/2 rounded-full bg-foreground transition-[left] duration-500"
                     style={{ left: percent(share) }}
                   />
                   <Ruler marks={RUN} lit={Math.floor(share * 20) + 1} />

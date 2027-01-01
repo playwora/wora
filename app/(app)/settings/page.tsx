@@ -19,7 +19,7 @@ import {
 } from "@/lib/db/queries";
 import { useLoad } from "@/lib/load";
 import { log } from "@/lib/logger";
-import { REVEAL_ON_MOUNT, revealTiming } from "@/lib/motion";
+import { REVEAL_ON_MOUNT, revealTiming, stagger } from "@/lib/motion";
 import { wholePercent } from "@/lib/progress";
 import { follow, reachable } from "@/lib/scan";
 import { useSystem } from "@/lib/system";
@@ -99,7 +99,7 @@ function Folders() {
               layout
               {...REVEAL_ON_MOUNT}
               exit={REVEAL_ON_MOUNT.initial}
-              transition={revealTiming(index * 0.04)}
+              transition={stagger(index)}
               className="flex items-center gap-4 rounded-2xl p-4 hover:bg-foreground/5"
             >
               <HugeiconsIcon

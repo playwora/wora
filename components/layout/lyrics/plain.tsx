@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { FADE_IN } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 import { BIG_TEXT, CAPTION } from "./line";
@@ -24,7 +25,9 @@ export function PlainView({ lyrics, big }: { lyrics: string; big?: boolean }) {
         {/* @hiaaryan: Half the container, so the first line opens centred; `py-[50vh]` would sit 55px low. */}
         <div className="h-1/2 w-full shrink-0" aria-hidden />
 
-        <div className="flex w-full animate-in flex-col gap-10 duration-500 fade-in-0 group-data-big/lyrics:gap-14">
+        <div
+          className={`${FADE_IN} flex w-full flex-col gap-10 group-data-big/lyrics:gap-14`}
+        >
           {lines.map((line) => (
             <p
               key={line.id}

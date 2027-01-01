@@ -10,6 +10,11 @@
   /* @hiaaryan: The one ease-out. `ease-out` in a class and `EASE_OUT` in lib/motion.ts
      are this curve, so nothing that settles into place does it on a curve of its own. */
   --ease-out: cubic-bezier(0.33, 1, 0.68, 1);
+
+  /* @hiaaryan: What a bare `transition-*` class gets, so a state change names only what
+     moves. A time is written at a site only where it is quicker or slower than this. */
+  --default-transition-duration: 300ms;
+  --default-transition-timing-function: var(--ease-out);
 }
 
 /* @hiaaryan: Colours live in the base layer below, or no utility could ever override them. */

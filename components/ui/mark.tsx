@@ -206,6 +206,8 @@ export function Mark({
                 transformOrigin: HINGE,
                 transform: `rotate(calc(${fold}deg * ${SHUT} + var(--sway) * 1deg)) scale(calc(1 - 0.2 * ${SHUT}))`,
                 opacity: `calc((0.75 - ${SHUT}) / 0.5)`,
+                // @hiaaryan: On a layer of its own while it loops, so a frame moves it unpainted.
+                willChange: loading || working ? "transform" : undefined,
               }}
               initial={{ "--open": reveal ? 0 : 1, "--sway": 0, "--work": 0 }}
               animate={pose(index, loading, working)}

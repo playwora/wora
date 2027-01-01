@@ -43,35 +43,33 @@ export function Sidebar() {
   const current = usePathname();
 
   return (
-    <div className="flex h-full min-w-24 flex-col items-center justify-center">
-      <div className="flex w-full flex-col items-center gap-10 rounded-3xl py-8 backdrop-blur-sm">
-        {pages.map((page) => (
-          <Tooltip key={page.label}>
-            <TooltipTrigger
-              render={
-                page.href ? (
-                  <Link href={page.href} />
-                ) : (
-                  <button
-                    type="button"
-                    aria-label={page.label}
-                    onClick={page.action}
-                    className="cursor-pointer"
-                  />
-                )
-              }
-            >
-              <HugeiconsIcon
-                icon={page.icon}
-                className={cn("size-5", current !== page.href && "opacity-50")}
-              />
-            </TooltipTrigger>
-            <TooltipContent side="right" sideOffset={20}>
-              {page.label}
-            </TooltipContent>
-          </Tooltip>
-        ))}
-      </div>
+    <div className="flex h-full min-w-24 flex-col items-center justify-center gap-10">
+      {pages.map((page) => (
+        <Tooltip key={page.label}>
+          <TooltipTrigger
+            render={
+              page.href ? (
+                <Link href={page.href} />
+              ) : (
+                <button
+                  type="button"
+                  aria-label={page.label}
+                  onClick={page.action}
+                  className="cursor-pointer"
+                />
+              )
+            }
+          >
+            <HugeiconsIcon
+              icon={page.icon}
+              className={cn("size-5", current !== page.href && "opacity-50")}
+            />
+          </TooltipTrigger>
+          <TooltipContent side="right" sideOffset={20}>
+            {page.label}
+          </TooltipContent>
+        </Tooltip>
+      ))}
     </div>
   );
 }

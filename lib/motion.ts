@@ -10,6 +10,19 @@ export const revealTiming = (delay = 0) => ({
   ease: EASE_OUT,
 });
 
+// @hiaaryan: A list's rows, each a beat after the one before.
+export const stagger = (index: number) => revealTiming(index * 0.04);
+
+// @hiaaryan: How a card's or a window's content shows once it is there: a plain fade.
+export const FADE_IN = "animate-in duration-500 fade-in-0";
+
+// @hiaaryan: One thing fading across to the next; how long is the caller's to say.
+export const FADE = {
+  initial: { opacity: 0 },
+  animate: { opacity: 1 },
+  exit: { opacity: 0 },
+};
+
 // @hiaaryan: How content arrives on mount: from a blur, faded and a little low. Nothing
 // reveals on scroll; a long list's rows are simply there.
 export const REVEAL_ON_MOUNT = {

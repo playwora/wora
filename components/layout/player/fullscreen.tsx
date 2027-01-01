@@ -9,7 +9,7 @@ import Image from "next/image";
 import { useEffect, useRef } from "react";
 
 import type { FileTags, MusicTags, TrackMetadata } from "@/bindings";
-import { BLUR_SWAP, REVEAL_ON_MOUNT, revealTiming } from "@/lib/motion";
+import { BLUR_SWAP, FADE, REVEAL_ON_MOUNT, revealTiming } from "@/lib/motion";
 import { artSrc } from "@/lib/utils";
 
 import { Buttons, Scrubber } from "./controls";
@@ -30,9 +30,7 @@ function Swap({
     <AnimatePresence initial={false}>
       <motion.div
         key={id}
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
+        {...FADE}
         transition={{ duration: 0.8 }}
         className={className}
       >
@@ -125,9 +123,7 @@ export function Fullscreen({
         <motion.div
           key="fullscreen"
           ref={view}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+          {...FADE}
           transition={{ duration: 0.5 }}
           // @hiaaryan: Forced on every descendant: the buttons set a cursor of their own.
           className="fixed inset-0 z-1000 overflow-hidden bg-background data-idle:cursor-none data-idle:**:cursor-none!"

@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 import { memo } from "react";
 
 import { Cover } from "@/components/ui/cover";
-import { REVEAL_ON_MOUNT, revealTiming } from "@/lib/motion";
+import { REVEAL_ON_MOUNT, stagger } from "@/lib/motion";
 import { cn, convertTime } from "@/lib/utils";
 
 // @hiaaryan: Past this the stagger stops growing, or a long list crawls in.
@@ -82,7 +82,7 @@ export const TrackRow = memo(function TrackRow({
     <motion.button
       {...row}
       {...REVEAL_ON_MOUNT}
-      transition={revealTiming(Math.min(index, MAX_STAGGER) * 0.04)}
+      transition={stagger(Math.min(index, MAX_STAGGER))}
     >
       {inside}
     </motion.button>

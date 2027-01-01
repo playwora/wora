@@ -17,12 +17,12 @@ export const TOGGLE =
   "wora-ts relative flex cursor-pointer text-foreground/50 outline-none data-active:text-foreground";
 
 // @hiaaryan: The same, with a line that grows in above the pill while on.
-export const MARKED = `${TOGGLE} after:absolute after:inset-x-0.5 after:-top-3.5 after:h-0.5 after:scale-x-0 after:rounded-full after:bg-foreground after:opacity-0 after:transition-[opacity,scale] after:duration-300 after:ease-out data-active:after:scale-x-100 data-active:after:opacity-100`;
+export const MARKED = `${TOGGLE} after:absolute after:inset-x-0.5 after:-top-3.5 after:h-0.5 after:scale-x-0 after:rounded-full after:bg-foreground after:opacity-0 after:transition-[opacity,scale] data-active:after:scale-x-100 data-active:after:opacity-100`;
 
 // @hiaaryan: The one surface that pops open, and how: every menu and panel grows from where
 // it was opened and fades, quickly, on the same curve.
 export const POPUP =
-  "relative flex origin-(--transform-origin) flex-col rounded-3xl border-b-2 border-foreground/10 bg-neutral-900 transition-[scale,opacity] duration-200 ease-out outline-none data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0";
+  "relative flex origin-(--transform-origin) flex-col rounded-3xl border-b-2 border-foreground/10 bg-neutral-900 transition-[scale,opacity] duration-200 outline-none data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0";
 
 // @hiaaryan: A menu and one of its rows, the same wherever one opens.
 // @hiaaryan: Where a pill's menu opens: above it, from its left edge, over everything.
@@ -75,7 +75,7 @@ export function Glide() {
     <span
       ref={ref}
       aria-hidden
-      className="pointer-events-none absolute top-0 left-0 rounded-2xl bg-foreground/10 opacity-0 transition-[translate,width,height,opacity] duration-200 ease-out"
+      className="pointer-events-none absolute top-0 left-0 rounded-2xl bg-foreground/10 opacity-0 transition-[translate,width,height,opacity] duration-200"
     />
   );
 }

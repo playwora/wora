@@ -30,7 +30,7 @@ export function CommandDialog({
             to sample. */}
         <Dialog.Popup
           style={{ "--cmdk-card": CARD_HEIGHT } as React.CSSProperties}
-          className="fixed top-1/2 left-1/2 z-9999 flex w-full max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col transition-[scale,opacity] duration-300 ease-out data-closed:scale-95 data-closed:opacity-0 data-starting-style:scale-95"
+          className="fixed top-1/2 left-1/2 z-9999 flex w-full max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col transition-[scale,opacity] data-closed:scale-95 data-closed:opacity-0 data-starting-style:scale-95"
         >
           {/* @hiaaryan: One transform slides the stack: growing the card laid out every frame and
               dropped frames. */}
@@ -39,7 +39,7 @@ export function CommandDialog({
             label={label}
             shouldFilter={false}
             className={cn(
-              "flex w-full flex-col gap-2 transition-transform duration-300 ease-out",
+              "flex w-full flex-col gap-2 transition-transform",
               // @hiaaryan: Parked half the card plus the gap lower, so the field reads as centred
               // until results come.
               expanded

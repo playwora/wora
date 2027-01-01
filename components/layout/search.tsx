@@ -148,7 +148,7 @@ export function Search() {
           <CommandTabs value={filter} onChange={setFilter} options={FILTERS} />
         }
         className={cn(
-          "transition-[opacity,filter] duration-300 ease-out",
+          "transition-[opacity,filter]",
           typed
             ? "opacity-100 blur-none"
             : "pointer-events-none opacity-0 blur-md",

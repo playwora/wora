@@ -86,7 +86,7 @@ export function Veil() {
       aria-hidden
       // @hiaaryan: Quicker in than out, and on its own layer so a fade never repaints what is
       // underneath.
-      className="pointer-events-none fixed inset-0 z-99999 bg-background opacity-0 transition-opacity duration-500 ease-out will-change-[opacity] data-on:opacity-100 data-on:duration-250 data-on:ease-in-out"
+      className="pointer-events-none fixed inset-0 z-99999 bg-background opacity-0 transition-opacity duration-500 will-change-[opacity] data-on:opacity-100 data-on:duration-250 data-on:ease-in-out"
     >
       <Notice icon={{ name: CollapseIcon }}>
         Window is being masked to protect content shift.

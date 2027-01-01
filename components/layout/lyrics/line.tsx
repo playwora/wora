@@ -93,7 +93,7 @@ export const Line = memo(function Line({
     // line lights.
     transitionProperty: "opacity, transform, filter, color, --lyric-rest",
     transitionDuration: "800ms",
-    transitionTimingFunction: "cubic-bezier(0.25, 0.1, 0.25, 1)",
+    transitionTimingFunction: "ease",
     willChange: isActive ? "opacity, transform" : "auto",
   };
 
@@ -106,7 +106,7 @@ export const Line = memo(function Line({
     opacity,
     transitionProperty: "opacity, color",
     transitionDuration: "500ms",
-    transitionTimingFunction: "cubic-bezier(0.25, 0.1, 0.25, 1)",
+    transitionTimingFunction: "ease",
   }));
 
   return (

@@ -12,6 +12,7 @@ import {
 
 import { useClock } from "@/lib/clock";
 import { centred, useFreeScroll } from "@/lib/free-scroll";
+import { FADE_IN } from "@/lib/motion";
 
 import { Line } from "./line";
 import type { ViewProps } from "./types";
@@ -130,7 +131,7 @@ export const View = memo(function View({ lyrics, onSeek, big }: ViewProps) {
       >
         <div
           ref={contentRef}
-          className="flex w-full animate-in flex-col gap-10 py-[50vh] duration-500 fade-in-0 group-data-big/lyrics:gap-14"
+          className={`${FADE_IN} flex w-full flex-col gap-10 py-[50vh] group-data-big/lyrics:gap-14`}
         >
           {lyrics.map((lyric, index) => (
             <Line

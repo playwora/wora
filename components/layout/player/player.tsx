@@ -13,6 +13,7 @@ import { syncClock } from "@/lib/clock";
 import { useTauriEvent } from "@/lib/events";
 import { log } from "@/lib/logger";
 import { fetchLyrics, type Lyrics } from "@/lib/lyrics";
+import { FADE_IN } from "@/lib/motion";
 import { useOutput } from "@/lib/output";
 import { useSavedRepeat } from "@/lib/playback";
 
@@ -207,7 +208,7 @@ export function Player() {
   const words = !reading ? null : !lyrics ? (
     // @hiaaryan: One notice for both states, so the mark stops swaying instead of being swapped.
     // Fades in as the lyric views and the queue do when the card opens on them.
-    <Notice loading={fetching} className="animate-in duration-500 fade-in-0">
+    <Notice loading={fetching} className={FADE_IN}>
       {fetching
         ? "We are fetching the lyrics for this song."
         : "We could not find any lyrics for this song for now."}

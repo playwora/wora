@@ -14,6 +14,7 @@ import { Cover } from "@/components/ui/cover";
 import { Notice } from "@/components/ui/notice";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useTauriEvent } from "@/lib/events";
+import { FADE_IN } from "@/lib/motion";
 import { useSignal } from "@/lib/signal";
 import { artSrc, basename, cn, convertTime, quality } from "@/lib/utils";
 
@@ -163,7 +164,7 @@ export function Info() {
       {cover ? (
         <div
           key={cover}
-          className="wora-dome pointer-events-none fixed inset-x-0 top-0 -z-10 aspect-2/1 animate-in overflow-hidden duration-500 fade-in-0"
+          className={`${FADE_IN} wora-dome pointer-events-none fixed inset-x-0 top-0 -z-10 aspect-2/1 overflow-hidden`}
         >
           <Image
             src={artSrc(cover)}
@@ -178,10 +179,7 @@ export function Info() {
         </div>
       ) : null}
       {/* @hiaaryan: Keyed, so each track fades in as a card does when it opens. */}
-      <div
-        key={file.path}
-        className="flex animate-in flex-col gap-10 duration-500 fade-in-0"
-      >
+      <div key={file.path} className={`${FADE_IN} flex flex-col gap-10`}>
         <header className="flex items-start gap-5">
           <Cover src={cover} className="size-28 rounded-2xl" />
           {/* @hiaaryan: Set as the album page sets its own title, artist and details. */}
