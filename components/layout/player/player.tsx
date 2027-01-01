@@ -36,7 +36,7 @@ const UNTAGGED: MusicTags = {
   disc: 0,
 };
 
-function Player() {
+export function Player() {
   const [music, setMusic] = useState(UNTAGGED);
   const [file, setFile] = useState<FileTags>();
   const [cover, setCover] = useState<TrackMetadata["cover"]>(null);
@@ -270,5 +270,3 @@ function Player() {
     </>
   );
 }
-
-export { Player };

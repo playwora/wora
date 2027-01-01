@@ -67,16 +67,25 @@ export const getAllSongs = async () => {
 // @hiaaryan: A row as `getAllSongs` returns it.
 export type LibrarySong = Awaited<ReturnType<typeof getAllSongs>>[number];
 
-// @hiaaryan: Every playlist and how many songs it holds, oldest first: Favourites leads.
+// @hiaaryan: The album covers a playlist's songs come with, each once, as one JSON list.
+const COVERS = sql`
+  json_group_array(distinct ${albums.cover}) filter (where ${albums.cover} is not null)
+`;
+
+// @hiaaryan: Every playlist, how many songs it holds and the covers its art is made of.
+// Oldest first: Favourites leads.
 export const getPlaylists = async () => {
   return await db
     .select({
       id: playlists.id,
       name: playlists.name,
       songs: count(playlistSongs.song),
+      covers: COVERS.mapWith((json: string) => JSON.parse(json) as string[]),
     })
     .from(playlists)
     .leftJoin(playlistSongs, eq(playlistSongs.playlist, playlists.id))
+    .leftJoin(songs, eq(playlistSongs.song, songs.id))
+    .leftJoin(albums, eq(songs.album, albums.id))
     .groupBy(playlists.id)
     .orderBy(playlists.id);
 };
@@ -124,6 +133,10 @@ export const removeFromPlaylist = async (playlist: number, song: number) => {
   await changed();
 };
 
+// @hiaaryan: An album or a song whose name or artist fits the pattern, `!` escaping it.
+const named = (table: typeof albums | typeof songs, pattern: string) =>
+  sql`${table.name} like ${pattern} escape '!' or ${table.artist} like ${pattern} escape '!'`;
+
 // @hiaaryan: Matched in SQLite, not in the page. A 10k-track library must not be pulled into
 // memory to answer one query, and `limit` keeps the palette to what it can show anyway.
 export const search = async (query: string, limit: number) => {
@@ -134,18 +147,14 @@ export const search = async (query: string, limit: number) => {
     db
       .select()
       .from(albums)
-      .where(
-        sql`${albums.name} like ${pattern} escape '!' or ${albums.artist} like ${pattern} escape '!'`,
-      )
+      .where(named(albums, pattern))
       .orderBy(sql`${albums.name} collate nocase`)
       .limit(limit),
     db
       .select(TRACK)
       .from(songs)
       .leftJoin(albums, eq(songs.album, albums.id))
-      .where(
-        sql`${songs.name} like ${pattern} escape '!' or ${songs.artist} like ${pattern} escape '!'`,
-      )
+      .where(named(songs, pattern))
       .orderBy(sql`${songs.name} collate nocase`)
       .limit(limit),
   ]);

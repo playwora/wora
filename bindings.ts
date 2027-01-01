@@ -34,7 +34,7 @@ export const commands = {
 	details: (path: string, options?: InvokeOptions) => typedError<Details, string>(__TAURI_INVOKE("details", { path }, options)),
 	analyse: (folders: string[], options?: InvokeOptions) => __TAURI_INVOKE<void>("analyse", { folders }, options),
 	audit: (options?: InvokeOptions) => __TAURI_INVOKE<([string, Analysis])[]>("audit", undefined, options),
-	signal: (options?: InvokeOptions) => typedError<Signal | null, string>(__TAURI_INVOKE("signal", undefined, options)),
+	signal: (options?: InvokeOptions) => typedError<Signal_Serialize | null, string>(__TAURI_INVOKE("signal", undefined, options)),
 };
 
 /** Built-in Tauri events */
@@ -92,6 +92,8 @@ export type Analysis = {
 	padded: boolean,
 };
 
+export type Basis = "tags" | "audit";
+
 export type Details = {
 	file: ([string, string])[],
 	tags: ([string, string])[],
@@ -131,12 +133,25 @@ export type QueueSnapshot = {
 
 export type Repeat = "off" | "all" | "one";
 
-export type Signal = {
+export type Signal = Signal_Serialize | Signal_Deserialize;
+
+export type Signal_Deserialize = {
 	device: string,
 	rate: number,
 	exclusive: boolean,
 	gain: number | null,
-	replaygain: boolean,
+	replaygain?: Basis | null,
+	volume: number | null,
+	equalised: boolean,
+	perfect: boolean,
+};
+
+export type Signal_Serialize = {
+	device: string,
+	rate: number,
+	exclusive: boolean,
+	gain: number | null,
+	replaygain: Basis | null,
 	volume: number | null,
 	equalised: boolean,
 	perfect: boolean,

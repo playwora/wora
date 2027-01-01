@@ -8,6 +8,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { PageHeader } from "@/components/layout/page-header";
 import { Glide, MENU, MENU_ITEM } from "@/components/layout/player/pill";
+import { Tile } from "@/components/layout/tile";
 import { Notice, PAGE } from "@/components/ui/notice";
 import { type Album, getAlbums, getAlbumSongs } from "@/lib/db/queries";
 import { useLoad } from "@/lib/load";
@@ -33,34 +34,20 @@ const AlbumTile = memo(function AlbumTile({
   album: Album;
   onOpen: (id: number) => void;
 }) {
-  return (
-    <button
-      type="button"
-      aria-label={album.name ?? "Unknown Album"}
-      // @hiaaryan: How the grid's menu tells which album it was opened on.
-      data-album={album.id}
-      onClick={() => onOpen(album.id)}
-    >
-      <div className="flex w-56 cursor-pointer flex-col">
-        {/* @hiaaryan: `shadow`, not `drop-shadow`: the same look without a filter's surface. */}
-        <div className="relative size-56 rounded-3xl shadow-[0_4px_3px_rgb(0_0_0/0.07),0_2px_2px_rgb(0_0_0/0.06)]">
-          <Image
-            src={artSrc(album.cover)}
-            alt={album.name ?? "Unknown Album"}
-            fill
-            // @hiaaryan: The window is the laziness, so a cover in it is read at once.
-            loading="eager"
-            className="rounded-3xl"
-          />
-        </div>
+  const name = album.name ?? "Unknown Album";
 
-        <div className="-mt-6 flex w-full flex-col overflow-hidden rounded-b-3xl border border-b-2 border-foreground/5 bg-foreground/10 px-5 pt-8 pb-3 text-left shadow-xl shadow-background/30">
-          <div className="w-full mask-r-from-70%">
-            <p className="text-xs text-nowrap">{album.name}</p>
-          </div>
-        </div>
-      </div>
-    </button>
+  return (
+    // @hiaaryan: `data-album` is how the grid's menu tells which album it was opened on.
+    <Tile name={name} data-album={album.id} onClick={() => onOpen(album.id)}>
+      <Image
+        src={artSrc(album.cover)}
+        alt={name}
+        fill
+        // @hiaaryan: The window is the laziness, so a cover in it is read at once.
+        loading="eager"
+        className="rounded-3xl"
+      />
+    </Tile>
   );
 });
 
@@ -83,13 +70,19 @@ export default function Home() {
 
   useEffect(() => {
     const element = grid.current;
-    const first = element?.firstElementChild;
-    if (!element || !(first instanceof HTMLElement) || pitch) return;
+    if (!element) return;
 
-    // @hiaaryan: One row is a tile plus the gap beneath it.
-    const gap = Number.parseFloat(getComputedStyle(element).rowGap) || 0;
-    setPitch(first.offsetHeight + gap);
-  }, [albums.length, pitch]);
+    // @hiaaryan: One row is a tile plus the gap beneath it. A tile grows with the window,
+    // so it is measured again whenever the grid changes size, and to the fraction.
+    const observer = new ResizeObserver(() => {
+      const tile = element.firstElementChild?.getBoundingClientRect().height;
+      const gap = Number.parseFloat(getComputedStyle(element).rowGap) || 0;
+      if (tile) setPitch(tile + gap);
+    });
+    observer.observe(element);
+
+    return () => observer.disconnect();
+  }, [albums.length]);
 
   const rows = Math.ceil(albums.length / COLUMNS);
   const range = useWindowedRange(grid, {

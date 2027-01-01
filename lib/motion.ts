@@ -1,7 +1,7 @@
 const REVEAL_DURATION = 0.75;
 
 // @hiaaryan: `--ease-out` from globals.css, in the tuple form motion wants.
-const EASE_OUT: [number, number, number, number] = [0.25, 1, 0.5, 1];
+const EASE_OUT: [number, number, number, number] = [0.33, 1, 0.68, 1];
 
 // @hiaaryan: The reveal's timing, so no caller restates it. `delay` is the stagger.
 export const revealTiming = (delay = 0) => ({

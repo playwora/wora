@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 // @hiaaryan: The one surface, whether static markup or a pill that motion resizes.
 export const PILL =
-  "flex items-center justify-between gap-2 rounded-3xl border-b-2 border-foreground/10 bg-foreground/10 p-3 backdrop-blur-3xl";
+  "flex items-center justify-between gap-2 rounded-3xl border-b-2 border-foreground/10 bg-foreground/7.5 p-3 backdrop-blur-3xl";
 
 // @hiaaryan: A button, not a bare icon: an svg can carry neither a pseudo-element nor keyboard
 // focus.
@@ -25,6 +25,13 @@ export const POPUP =
   "relative flex origin-(--transform-origin) flex-col rounded-3xl border-b-2 border-foreground/10 bg-neutral-900 transition-[scale,opacity] duration-200 ease-out outline-none data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0";
 
 // @hiaaryan: A menu and one of its rows, the same wherever one opens.
+// @hiaaryan: Where a pill's menu opens: above it, from its left edge, over everything.
+export const ABOVE = {
+  side: "top",
+  align: "start",
+  sideOffset: 20,
+  className: "z-9999",
+} as const;
 export const MENU = `${POPUP} max-h-[50vh] min-w-56 overflow-y-auto p-1.5`;
 
 export const MENU_ITEM =

@@ -292,9 +292,17 @@ pub(crate) fn read_metadata(app: &AppHandle, path: &str) -> Result<TrackMetadata
     Ok(TrackMetadata { file, tags, cover })
 }
 
+// @hiaaryan: What a track's level rests on: its own tags, or what the audit measured.
+#[derive(Clone, Copy, PartialEq, Serialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Basis {
+    Tags,
+    Audit,
+}
+
 // @hiaaryan: What ReplayGain multiplies a track by: its tags' word, the album's pair before
 // its own, or else what it measured at. A boost stops where the peak would clip.
-pub(crate) fn gain(path: &str) -> f32 {
+pub(crate) fn gain(path: &str) -> (f32, Basis) {
     let options = ParseOptions::new()
         .read_properties(false)
         .read_cover_art(false);
@@ -317,10 +325,10 @@ pub(crate) fn gain(path: &str) -> f32 {
     .into_iter()
     .find_map(|(gain, peak)| {
         let (decibels, peak): (f32, f32) = (number(gain)?, number(peak).unwrap_or(1.0));
-        Some(10f32.powf(decibels / 20.0).min(peak.recip()))
+        Some((10f32.powf(decibels / 20.0).min(peak.recip()), Basis::Tags))
     })
-    .or_else(|| crate::analysis::level(path))
-    .unwrap_or(1.0)
+    .or_else(|| Some((crate::analysis::level(path)?, Basis::Audit)))
+    .unwrap_or((1.0, Basis::Tags))
 }
 
 // @hiaaryan: All a file says about itself, as names and values ready to show.

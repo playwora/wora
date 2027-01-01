@@ -52,7 +52,7 @@ export function ScrollArea({
             <GradualBlur
               key={edge}
               position={edge}
-              height="5rem"
+              height="4.5rem"
               tint="rgb(0 0 0 / 0.6)"
               zIndex={140}
               style={FIXED}

@@ -10,19 +10,17 @@ export function cn(...inputs: ClassValue[]) {
 export const artSrc = (cover?: string | null) =>
   cover ? convertFileSrc(cover) : "/album.png";
 
+// @hiaaryan: The last name in a path, whichever way the system's slashes lean.
+export const basename = (path: string) => path.split(/[\\/]/).findLast(Boolean);
+
 export const convertTime = (seconds: number | null | undefined) => {
   if (!seconds) return "--:--";
 
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const secs = Math.floor(seconds % 60)
-    .toString()
-    .padStart(2, "0");
+  const parts = [seconds / 3600, (seconds % 3600) / 60, seconds % 60];
+  const [hours, minutes, secs] = parts.map((part) => Math.floor(part));
+  const pad = (part: number) => `${part}`.padStart(2, "0");
 
-  if (hours > 0) {
-    return `${hours}:${minutes.toString().padStart(2, "0")}:${secs}`;
-  }
-  return `${minutes}:${secs}`;
+  return `${hours ? `${hours}:${pad(minutes)}` : minutes}:${pad(secs)}`;
 };
 
 // @hiaaryan: The layout owns the scroll container, so a windowed list finds it by looking up.

@@ -1,10 +1,10 @@
 "use client";
 
+import { Delete01Icon } from "@hugeicons-pro/core-bulk-rounded";
 import {
   ArrowDown01Icon,
   ArrowUp01Icon,
-  Delete01Icon,
-} from "@hugeicons-pro/core-bulk-rounded";
+} from "@hugeicons-pro/core-solid-rounded";
 import { HugeiconsIcon } from "@hugeicons/react";
 import Image from "next/image";
 import {
@@ -18,19 +18,14 @@ import {
 } from "react";
 
 import { commands } from "@/bindings";
+import { Mosaic } from "@/components/ui/cover";
 import { Notice } from "@/components/ui/notice";
 import { getSongsByPaths, type QueueSong } from "@/lib/db/queries";
 import { useTauriEvent } from "@/lib/events";
-import {
-  centred,
-  SLIDE_EASE,
-  SLIDE_MS,
-  STAGGER_MS,
-  useFreeScroll,
-} from "@/lib/free-scroll";
+import { centred, SLIDE, useFreeScroll, wait } from "@/lib/free-scroll";
 import { log } from "@/lib/logger";
 import { albumsIn, follow, useRepeat, useShuffle } from "@/lib/playback";
-import { artSrc, cn, convertTime } from "@/lib/utils";
+import { artSrc, basename, cn, convertTime } from "@/lib/utils";
 
 const FADE_MS = 1800;
 const FADE_EASE = "cubic-bezier(0.25, 0.1, 0.25, 1)";
@@ -103,7 +98,7 @@ function Marker({
         transitionDelay: `0ms, 0ms, ${LABEL_HIDE_MS}ms`,
         transitionTimingFunction: hidden ? "ease-in" : "var(--ease-out)",
       }}
-      className="pointer-events-none absolute left-0 flex items-center gap-1.5 pl-4 font-mono text-xs text-foreground/30"
+      className="pointer-events-none absolute left-14.5 flex items-center gap-1.5 font-mono text-xs text-foreground/75"
     >
       <HugeiconsIcon icon={icon} size={12} />
       {label}
@@ -126,7 +121,7 @@ const SMALL = "mt-1.5 font-mono text-[10px] text-foreground/30";
 // @hiaaryan: A queued album's line, down the middle of where a cover goes, lit with its
 // row. Solid, never see-through, to be seen over any cover's colours.
 const INK =
-  "border-neutral-600 transition-colors duration-1000 ease-out group-data-active/row:border-neutral-300";
+  "border-neutral-500 transition-colors duration-1000 ease-out group-data-active/row:border-neutral-300";
 const LINE = `absolute w-px border-l ${INK}`;
 
 // @hiaaryan: Memoised: the column re-renders whenever the shared offset moves, but a row's own
@@ -189,9 +184,7 @@ const Row = memo(function Row({
         </div>
       )}
       <div style={lit(active)} className={WORDS}>
-        <p className="text-xs font-medium">
-          {song?.name ?? path.split("/").pop()}
-        </p>
+        <p className="text-xs font-medium">{song?.name ?? basename(path)}</p>
         <p className="text-xs text-foreground/50">
           {song?.artist ?? "Unknown Artist"}
         </p>
@@ -203,15 +196,18 @@ const Row = memo(function Row({
 });
 
 // @hiaaryan: What a queued album opens with: its cover, once, and how much of it follows.
+// A playlist, which is what `covers` makes it, opens with its own art and no artist.
 const Album = memo(function Album({
   name,
   size,
+  covers,
   song,
   active,
   removable,
 }: {
   name: string;
   size: number;
+  covers?: string[];
   song?: QueueSong;
   active: boolean;
   removable: boolean;
@@ -219,14 +215,25 @@ const Album = memo(function Album({
   return (
     <div className={ROW}>
       <div style={lit(active)} className="relative size-12 shrink-0">
-        <Image src={artSrc(song?.cover)} alt="" fill className="rounded-xl" />
+        {covers ? (
+          <Mosaic
+            covers={covers}
+            className="size-full gap-0.5 rounded-xl p-0.5 *:rounded-md"
+          />
+        ) : (
+          <Image src={artSrc(song?.cover)} alt="" fill className="rounded-xl" />
+        )}
       </div>
       <div style={lit(active)} className={WORDS}>
         <p className="text-xs font-medium">{name}</p>
-        <p className="text-xs text-foreground/50">
-          {song?.artist ?? "Unknown Artist"}
+        {covers ? null : (
+          <p className="text-xs text-foreground/50">
+            {song?.artist ?? "Unknown Artist"}
+          </p>
+        )}
+        <p className={SMALL}>
+          {covers ? "Playlist" : "Album"} · {size} songs
         </p>
-        <p className={SMALL}>Album · {size} songs</p>
       </div>
       {removable ? REMOVE : null}
     </div>
@@ -591,10 +598,9 @@ export const Queue = memo(function Queue({
     const side = Math.sign(position - index) * ACTIVE_SPACING + room;
     // @hiaaryan: As a lyric line: no glide under a hand, and each in its turn back from it.
     const glide = animated && !loose;
-    const delay = lift || !glide ? 0 : Math.abs(index - position) * STAGGER_MS;
+    const delay = lift || !glide ? "0ms" : wait(Math.abs(index - position));
     const taken = held && !lift?.drop ? 0 : DROP_MS;
-    const time = !animated ? 0 : lift ? taken : glide ? SLIDE_MS : 0;
-    const ease = lift ? "var(--ease-out)" : SLIDE_EASE;
+    const eased = lift ? `${taken}ms var(--ease-out)` : glide ? SLIDE : "0ms";
     const y = `calc(var(--y, 0px) + ${side}px + ${held ? "var(--dy)" : "0px"})`;
 
     return {
@@ -603,7 +609,7 @@ export const Queue = memo(function Queue({
       opacity: held && lift?.gone ? 0 : undefined,
       zIndex: held ? 1 : undefined,
       transition: [
-        `transform ${time}ms ${ease} ${delay}ms`,
+        `transform ${animated ? eased : "0ms"} ${delay}`,
         `opacity ${lift ? DROP_MS : 0}ms`,
       ].join(),
     };
@@ -649,6 +655,7 @@ export const Queue = memo(function Queue({
                 <Album
                   name={album.name}
                   size={album.size}
+                  covers={album.covers}
                   song={songs.get(path)}
                   active={index >= position && index < position + album.size}
                   removable={position > index}

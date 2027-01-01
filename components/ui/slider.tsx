@@ -6,11 +6,11 @@ import type * as React from "react";
 import { cn } from "@/lib/utils";
 
 // @hiaaryan: Base UI hands back a tuple for range sliders and a bare number otherwise.
-function sliderValue(value: number | readonly number[]) {
+export function sliderValue(value: number | readonly number[]) {
   return Array.isArray(value) ? (value[0] ?? 0) : (value as number);
 }
 
-function Slider({
+export function Slider({
   className,
   min = 0,
   max = 100,
@@ -78,5 +78,3 @@ function Slider({
     </SliderBase.Root>
   );
 }
-
-export { Slider, sliderValue };

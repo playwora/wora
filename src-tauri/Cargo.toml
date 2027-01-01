@@ -3,6 +3,7 @@ name = "wora"
 version = "0.1.0"
 description = "A cross-platform lossless audio player built with Tauri and Next.js 🎧"
 authors = ["Aaryan Kapoor"]
+license = "GPL-3.0-only"
 edition = "2021"
 rust-version = "1.89"
 
@@ -22,6 +23,7 @@ tauri = { version = "2.13.1", features = [
 tauri-plugin-log = "2"
 tauri-plugin-fs = { version = "2", features = ["watch"] }
 tauri-plugin-dialog = "2"
+tauri-plugin-os = "2"
 tauri-plugin-sql = { version = "2", features = ["sqlite"] }
 lofty = "0.26.0"
 image = { version = "0.25.10", default-features = false, features = [

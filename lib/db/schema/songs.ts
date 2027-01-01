@@ -1,4 +1,3 @@
-import { relations } from "drizzle-orm";
 import {
   integer,
   sqliteTable as table,
@@ -26,10 +25,3 @@ export const songs = table(
   // @hiaaryan: One row per file, which is what lets a scan write a track over its old self.
   (t) => ({ pathUnique: uniqueIndex("songs_path_unique").on(t.path) }),
 );
-
-export const songsRelations = relations(songs, ({ one }) => ({
-  album: one(albums, {
-    fields: [songs.album],
-    references: [albums.id],
-  }),
-}));

@@ -19,7 +19,8 @@ const WORDS = {
   open: { opacity: 1, filter: "blur(0px)", transition: revealTiming(0.3) },
 };
 
-// @hiaaryan: Clicks pass through it, to whatever the window is dragged by underneath.
+// @hiaaryan: The strip the main window is dragged by. What it shows takes no clicks: Tauri
+// moves the window only when the strip itself is what was pressed.
 export default function TitleBar({ name = "Wora" }: { name?: string }) {
   // @hiaaryan: A window opened mid-song has heard no event, so its address says it is playing.
   const [playing, setPlaying] = useState(
@@ -33,7 +34,10 @@ export default function TitleBar({ name = "Wora" }: { name?: string }) {
   const perfect = useSignal()?.perfect;
 
   return (
-    <div className="pointer-events-none absolute top-0 z-999 flex w-full items-center justify-center gap-2 py-4">
+    <div
+      data-tauri-drag-region
+      className="absolute top-0 z-999 flex w-full items-center justify-center gap-2 py-4 *:pointer-events-none"
+    >
       <Mark loading={playing} className="w-5" />
       <span className="flex items-center text-xs whitespace-nowrap">
         {name}

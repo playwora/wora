@@ -15,7 +15,7 @@ import { Notice } from "@/components/ui/notice";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useTauriEvent } from "@/lib/events";
 import { useSignal } from "@/lib/signal";
-import { artSrc, cn, convertTime, quality } from "@/lib/utils";
+import { artSrc, basename, cn, convertTime, quality } from "@/lib/utils";
 
 // @hiaaryan: The ruler: three octaves up from 24 kHz, a name at each and small ticks between.
 const LOWEST = 24000;
@@ -187,7 +187,7 @@ export function Info() {
           {/* @hiaaryan: Set as the album page sets its own title, artist and details. */}
           <div className="flex min-w-0 flex-col gap-2">
             <h1 className="truncate text-xl">
-              {tags?.title || file.path.split(/[\\/]/).pop()}
+              {tags?.title || basename(file.path)}
             </h1>
             <p className="truncate text-xs opacity-50">
               {tags?.artist || "Unknown Artist"}

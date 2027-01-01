@@ -2,7 +2,7 @@
 
 use crate::discord::{DiscordPresence, Presence};
 use crate::hog::Hog;
-use crate::library::read_metadata;
+use crate::library::{read_metadata, Basis};
 use crate::logged;
 use rodio::{
     cpal::{
@@ -457,8 +457,8 @@ pub(crate) struct Signal {
     rate: u32,
     exclusive: bool,
     gain: f32,
-    // @hiaaryan: Whether the track has a level to play at, by its tags or by its measure.
-    replaygain: bool,
+    // @hiaaryan: What the track's level rests on, where it has one to play at.
+    replaygain: Option<Basis>,
     volume: f32,
     equalised: bool,
     // @hiaaryan: The device is wora's alone, runs at the file's rate, and nothing is changed.
@@ -532,6 +532,8 @@ struct Deck {
     waited: Option<usize>,
     // @hiaaryan: What ReplayGain multiplies the track sounding by, as the bits of a float.
     gain: Arc<AtomicU32>,
+    // @hiaaryan: Whether that is what the audit measured, and not the tags' word.
+    audited: Arc<AtomicBool>,
     // @hiaaryan: The track a change of output picks up again mid-way. The UI is already
     // showing it, and announcing it again would send its clock back to zero.
     resumed: Option<usize>,
@@ -646,18 +648,20 @@ impl Deck {
                 self.open(rate);
             }
 
-            let (media_tx, commands, playing, level, index) = (
+            let (media_tx, commands, playing, level, audited, index) = (
                 self.media_tx.clone(),
                 self.commands.clone(),
                 self.playing.clone(),
                 self.gain.clone(),
+                self.audited.clone(),
                 self.next,
             );
             let announced = self.resumed.take() != Some(index);
-            let gain = crate::library::gain(&path);
+            let (gain, basis) = crate::library::gain(&path);
             let tap = Tap::new(decoder, gain, move || {
                 playing.store(index, Ordering::Relaxed);
                 level.store(gain.to_bits(), Ordering::Relaxed);
+                audited.store(basis == Basis::Audit, Ordering::Relaxed);
                 if announced {
                     let _ = media_tx.send(MediaUpdate::Track(path));
                 }
@@ -782,6 +786,8 @@ impl Deck {
         } else {
             1.0
         };
+        let audited = self.audited.load(Ordering::Relaxed);
+        let basis = if audited { Basis::Audit } else { Basis::Tags };
         let volume = self.player.volume();
         let flat = |gain: &AtomicU64| f64::from_bits(gain.load(Ordering::Relaxed)) == 0.0;
         let (exclusive, equalised) = (self.claim.is_some(), !GAINS.iter().all(flat));
@@ -791,7 +797,7 @@ impl Deck {
             rate: rate.get(),
             exclusive,
             gain,
-            replaygain: level != 1.0,
+            replaygain: (level != 1.0).then_some(basis),
             volume,
             equalised,
             perfect: exclusive
@@ -1096,6 +1102,7 @@ impl PlayerHandle {
                 idle: true,
                 waited: None,
                 gain: Arc::new(AtomicU32::new(1f32.to_bits())),
+                audited: Arc::default(),
                 resumed: None,
             };
 

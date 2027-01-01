@@ -29,45 +29,17 @@ type Page = {
 };
 
 const pages: Page[] = [
-  {
-    icon: Home01Icon,
-    label: "Home",
-    href: "/home",
-  },
-  {
-    icon: MusicNoteSquare01Icon,
-    label: "Albums",
-    href: "/albums",
-  },
+  { icon: Home01Icon, label: "Home", href: "/home" },
+  { icon: MusicNoteSquare01Icon, label: "Albums", href: "/albums" },
   // @hiaaryan: A dialog, not a page, so this one acts rather than navigates.
-  {
-    icon: SearchVisualIcon,
-    label: "Search",
-    action: openSearch,
-  },
-  {
-    icon: Playlist02Icon,
-    label: "Playlists",
-    href: "/playlists",
-  },
-  {
-    icon: Vynil03Icon,
-    label: "Songs",
-    href: "/songs",
-  },
-  {
-    icon: Audit01Icon,
-    label: "Audit",
-    href: "/audit",
-  },
-  {
-    icon: Settings01Icon,
-    label: "Settings",
-    href: "/settings",
-  },
+  { icon: SearchVisualIcon, label: "Search", action: openSearch },
+  { icon: Playlist02Icon, label: "Playlists", href: "/playlists" },
+  { icon: Vynil03Icon, label: "Songs", href: "/songs" },
+  { icon: Audit01Icon, label: "Audit", href: "/audit" },
+  { icon: Settings01Icon, label: "Settings", href: "/settings" },
 ];
 
-function Sidebar() {
+export function Sidebar() {
   const current = usePathname();
 
   return (
@@ -103,5 +75,3 @@ function Sidebar() {
     </div>
   );
 }
-
-export { Sidebar };

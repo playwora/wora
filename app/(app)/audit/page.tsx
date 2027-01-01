@@ -193,15 +193,14 @@ export default function Audit() {
   return (
     <div className="relative flex min-h-full w-full flex-col gap-12">
       <div className="relative">
-        <div className="flex items-end justify-between">
-          <PageHeader
-            title="Audit"
-            subtitle={
-              hearing
-                ? `Hearing ${progress.done + 1} of ${progress.of} files`
-                : `${found?.ranges.length ?? 0} files heard`
-            }
-          />
+        <PageHeader
+          title="Audit"
+          subtitle={
+            hearing
+              ? `Hearing ${progress.done + 1} of ${progress.of} files`
+              : `${found?.ranges.length ?? 0} files heard`
+          }
+        >
           {/* @hiaaryan: Only ever run from here: it hears files that are new or changed, on one
               core, and stopping keeps what it has heard. */}
           <button
@@ -214,7 +213,7 @@ export default function Audit() {
             <HugeiconsIcon icon={hearing ? StopIcon : PlayIcon} size={14} />
             {hearing ? "Stop" : "Run audit"}
           </button>
-        </div>
+        </PageHeader>
 
         {/* @hiaaryan: A run opens the page with the mark at work over how far it has got. It
             takes its room at once and is unveiled, so no frame of it lays the page out. */}

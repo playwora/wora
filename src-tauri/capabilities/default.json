@@ -7,6 +7,7 @@
     "core:default",
     "core:window:allow-set-fullscreen",
     "core:window:allow-set-focus",
+    "core:window:allow-start-dragging",
     "core:webview:allow-create-webview-window",
     "fs:allow-read-dir",
     "fs:allow-watch",
@@ -16,6 +17,9 @@
       "allow": [{ "path": "**/*" }]
     },
     "dialog:allow-open",
+    "os:allow-platform",
+    "os:allow-version",
+    "os:allow-arch",
     "sql:default",
     "sql:allow-execute"
   ]

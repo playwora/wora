@@ -16,7 +16,8 @@ export default function RootLayout({
   return (
     <main className="relative flex h-dvh w-full">
       <Sidebar />
-      <ScrollArea blur viewportRef={viewport} className="h-full w-full px-16">
+      {/* @hiaaryan: The sidebar is the left margin; the right one holds only the scrollbar. */}
+      <ScrollArea blur viewportRef={viewport} className="h-full w-full pr-16">
         {children}
       </ScrollArea>
       <Player />

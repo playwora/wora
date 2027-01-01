@@ -12,9 +12,11 @@ import { saved } from "@/lib/saved";
 import { useSignal } from "@/lib/signal";
 import { cn } from "@/lib/utils";
 
-import { Glide, MARKED, MENU, MENU_ITEM as ITEM } from "./pill";
+import { ABOVE, Glide, MARKED, MENU, MENU_ITEM as ITEM } from "./pill";
 
 const TICK = <HugeiconsIcon icon={Tick02Icon} size={14} />;
+// @hiaaryan: No device of its own: whichever one the system is playing through.
+const DEFAULT = { id: "", name: "System default" };
 
 const [useReplayGain, setReplayGain] = saved("wora:replaygain", false);
 
@@ -73,12 +75,7 @@ export const Output = memo(function Output({
       </Menu.Trigger>
 
       <Menu.Portal>
-        <Menu.Positioner
-          side="top"
-          align="start"
-          sideOffset={20}
-          className="z-9999"
-        >
+        <Menu.Positioner {...ABOVE}>
           <Menu.Popup className={MENU}>
             <Glide />
             {/* @hiaaryan: The devices take the top of the card in a lighter shade, out to its
@@ -90,18 +87,9 @@ export const Output = memo(function Output({
                 chooseOutput({ ...choice, device: device || null })
               }
             >
-              <Menu.RadioItem value="" className={ITEM}>
-                System default
-                <Menu.RadioItemIndicator>{TICK}</Menu.RadioItemIndicator>
-              </Menu.RadioItem>
-
-              {devices.map((device) => (
-                <Menu.RadioItem
-                  key={device.id}
-                  value={device.id}
-                  className={ITEM}
-                >
-                  {device.name}
+              {[DEFAULT, ...devices].map(({ id, name }) => (
+                <Menu.RadioItem key={id} value={id} className={ITEM}>
+                  {name}
                   <Menu.RadioItemIndicator>{TICK}</Menu.RadioItemIndicator>
                 </Menu.RadioItem>
               ))}
@@ -116,10 +104,16 @@ export const Output = memo(function Output({
               Exclusive mode
             </Toggle>
 
-            {/* @hiaaryan: Offered only where the playing track has a level to play at. */}
+            {/* @hiaaryan: Offered only where the playing track has a level to play at, with
+                what that level rests on in gold: its tags, or the audit. */}
             {signal?.replaygain ? (
               <Toggle checked={levelled} onCheckedChange={setReplayGain}>
-                ReplayGain
+                <span className="flex items-center gap-2">
+                  ReplayGain
+                  <span className="text-[10px] tracking-widest text-amber-400 uppercase">
+                    {signal.replaygain}
+                  </span>
+                </span>
               </Toggle>
             ) : null}
           </Menu.Popup>

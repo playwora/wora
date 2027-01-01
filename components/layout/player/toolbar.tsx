@@ -156,25 +156,25 @@ export const Toolbar = memo(function Toolbar({
 
       <div className="flex h-full items-center gap-2">
         <div className={cn(PILL, "h-full w-fit gap-4 text-foreground/50")}>
-          <HugeiconsIcon
-            icon={FullscreenIcon}
-            size={16}
-            className="cursor-pointer"
-            onClick={onExpand}
-          />
-          <HugeiconsIcon
-            icon={Cosine01Icon}
-            size={16}
-            className="cursor-pointer"
-            onClick={() => show("visuals", "Wora Scope", 1200, TALL)}
-          />
-          <HugeiconsIcon
-            icon={InformationCircleIcon}
-            size={16}
-            className="cursor-pointer"
-            // @hiaaryan: A third as wide as this window is when asked.
-            onClick={() => show("info", "Wora Info", innerWidth / 3, TALL)}
-          />
+          {(
+            [
+              [FullscreenIcon, onExpand],
+              [Cosine01Icon, () => show("visuals", "Wora Scope", 1200, TALL)],
+              // @hiaaryan: A third as wide as this window is when asked.
+              [
+                InformationCircleIcon,
+                () => show("info", "Wora Info", innerWidth / 3, TALL),
+              ],
+            ] as const
+          ).map(([icon, onClick], at) => (
+            <HugeiconsIcon
+              key={at}
+              icon={icon}
+              size={16}
+              className="cursor-pointer"
+              onClick={onClick}
+            />
+          ))}
         </div>
 
         <div className={cn(PILL, "relative h-full w-fit gap-4")}>

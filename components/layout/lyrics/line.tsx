@@ -3,7 +3,7 @@
 import { memo, useMemo } from "react";
 
 import { useClock } from "@/lib/clock";
-import { SLIDE_EASE, SLIDE_MS, STAGGER_MS } from "@/lib/free-scroll";
+import { SLIDE, wait } from "@/lib/free-scroll";
 import { cn } from "@/lib/utils";
 
 import type { LineProps, WordProps } from "./types";
@@ -81,9 +81,7 @@ export const Line = memo(function Line({
     // @hiaaryan: `--y` is the list's shared offset, set on the container by the view.
     transform: "translateY(var(--y, 0px)) translateZ(0)",
     // @hiaaryan: One shorthand, delay and all: React warns of a longhand set beside it.
-    transition: glide
-      ? `transform ${SLIDE_MS}ms ${SLIDE_EASE} ${distance * STAGGER_MS}ms`
-      : "none",
+    transition: glide ? `transform ${SLIDE} ${wait(distance)}` : "none",
     willChange: glide ? "transform" : "auto",
   };
 

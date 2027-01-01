@@ -11,7 +11,7 @@ import { Slider, sliderValue } from "@/components/ui/slider";
 import { saved } from "@/lib/saved";
 import { cn } from "@/lib/utils";
 
-import { MARKED, POPUP } from "./pill";
+import { ABOVE, MARKED, POPUP } from "./pill";
 
 // @hiaaryan: The bands as the backend has them, and how far each one moves, in decibels.
 const BANDS = ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
@@ -51,12 +51,7 @@ export const Equalizer = memo(function Equalizer() {
       </Popover.Trigger>
 
       <Popover.Portal>
-        <Popover.Positioner
-          side="top"
-          align="start"
-          sideOffset={20}
-          className="z-9999"
-        >
+        <Popover.Positioner {...ABOVE}>
           <Popover.Popup className={`${POPUP} gap-5 p-5`}>
             <div className="flex justify-between">
               <p className={LABEL}>Equalizer</p>

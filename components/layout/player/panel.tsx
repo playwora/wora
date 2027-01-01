@@ -20,9 +20,7 @@ export function Panel({
         open || "hidden",
       )}
     >
-      {/* @hiaaryan: No offset, so it falls on all sides. Lit: on `#000` a black shadow shows only
-          over artwork. */}
-      <div className={cn(PILL, "shadow-[0_0_50px] shadow-foreground/10")}>
+      <div className={PILL}>
         <div className="h-[calc(100vh-110px)] w-full mask-y-from-80%">
           {children}
         </div>

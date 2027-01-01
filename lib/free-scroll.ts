@@ -9,9 +9,19 @@ import {
 } from "react";
 
 // @hiaaryan: How a row glides to its place, each a step later than the one nearer the anchor.
-export const SLIDE_MS = 1200;
-export const STAGGER_MS = 60;
-export const SLIDE_EASE = "cubic-bezier(0.25, 0.4, 0.25, 1)";
+// @hiaaryan: `home` is the way back from a hand, longer and eased out. `slope` is each
+// curve's steepest: a step of stagger closes neighbours by that share of the travel.
+const GLIDE = { slide: { ms: 1200, slope: 2.4 }, home: { ms: 1500, slope: 3 } };
+const STAGGER_MS = 60;
+// @hiaaryan: The most two neighbours may close on each other mid-glide, in px.
+const NEAR = 16;
+
+// @hiaaryan: A glide's time and curve. `--glide` is set only on the way back from a hand.
+export const SLIDE = `var(--glide, ${GLIDE.slide.ms}ms cubic-bezier(0.25, 0.4, 0.25, 1))`;
+
+// @hiaaryan: A row's wait, `steps` from the anchor. The list sets the step as it is placed.
+export const wait = (steps: number) =>
+  `calc(${steps} * var(--stagger, ${STAGGER_MS}ms))`;
 
 // @hiaaryan: The offset that puts `row` in the middle of `box`.
 export const centred = (box: HTMLElement, row: HTMLElement) =>
@@ -45,13 +55,21 @@ export function useFreeScroll(
   const hold = useCallback(() => {
     if (timer.current !== null) window.clearTimeout(timer.current);
     timer.current = null;
+    container.current?.style.removeProperty("--glide");
     setResetting(false);
-  }, []);
+  }, [container]);
 
   const place = useCallback(
     (offset: number) => {
+      const style = container.current?.style;
+      // @hiaaryan: A long travel takes a shorter step, or rows would close past `NEAR`.
+      const home = style?.getPropertyValue("--glide");
+      const { ms, slope } = GLIDE[home ? "home" : "slide"];
+      const step = (NEAR * ms) / (slope * Math.abs(offset - y.current));
+
+      style?.setProperty("--stagger", `${Math.min(STAGGER_MS, step)}ms`);
+      style?.setProperty("--y", `${offset}px`);
       y.current = offset;
-      container.current?.style.setProperty("--y", `${offset}px`);
     },
     [container],
   );
@@ -77,13 +95,15 @@ export function useFreeScroll(
     hold();
     place(y.current + moved.current);
     move(null);
+    const glide = `${GLIDE.home.ms}ms var(--ease-out)`;
+    container.current?.style.setProperty("--glide", glide);
     void container.current?.offsetHeight;
     setResetting(true);
 
     timer.current = window.setTimeout(() => {
+      hold();
       setScrolling(false);
-      setResetting(false);
-    }, SLIDE_MS);
+    }, GLIDE.home.ms);
   }, [container, hold, move, place]);
 
   // @hiaaryan: Left alone from here on, and handed back if it stays so.

@@ -1,10 +1,6 @@
 "use client";
 
-import { ArrowDownRight01Icon } from "@hugeicons-pro/core-bulk-rounded";
-import {
-  FolderMusicIcon,
-  Loading03Icon,
-} from "@hugeicons-pro/core-solid-rounded";
+import { FolderMusicIcon } from "@hugeicons-pro/core-solid-rounded";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { AnimatePresence, motion } from "motion/react";
@@ -16,93 +12,78 @@ import { Mark } from "@/components/ui/mark";
 import { Syncing } from "@/components/ui/progress";
 import { setLibraryFolders } from "@/lib/db/queries";
 import { log } from "@/lib/logger";
+import { BLUR_SWAP, REVEAL_ON_MOUNT, revealTiming } from "@/lib/motion";
 import { wholePercent } from "@/lib/progress";
 import { follow } from "@/lib/scan";
-import { cn } from "@/lib/utils";
+import { license, version } from "@/package.json";
 
-// @hiaaryan: Read once, out here: a render has to give the same answer every time it runs.
-// The page is built ahead of time, so the year in it may be last year's: see the span.
-const YEAR = new Date().getFullYear();
-
+// @hiaaryan: The first thing wora shows: what it is, and the one thing it needs to begin.
 export default function Page() {
   const router = useRouter();
-  const [isLoading, setIsLoading] = useState(false);
-  const [progress, setProgress] = useState(0);
+  // @hiaaryan: How far the scan has got, and so whether one is running at all.
+  const [progress, setProgress] = useState<number>();
+  const busy = progress !== undefined;
+
+  const choose = async () => {
+    const folders = await open({
+      title: "Choose Music Folders",
+      multiple: true,
+      directory: true,
+    });
+    if (!folders?.length) return;
+
+    setProgress(0);
+
+    try {
+      await follow(folders, wholePercent(setProgress));
+      // @hiaaryan: Saved only after a scan succeeds, so a failed one is not remembered.
+      await setLibraryFolders(folders);
+      router.replace("/albums");
+    } catch (error) {
+      // @hiaaryan: Logged, and the button comes back below, so setup can be tried again.
+      log(`Setup failed: ${error}`, "error");
+    } finally {
+      setProgress(undefined);
+    }
+  };
 
   return (
-    <main className="relative h-dvh">
-      {/* @hiaaryan: The homepage's mark, fanning open on arrival and swaying through a scan. */}
-      <div className="flex h-full items-center justify-center">
-        <Mark reveal loading={isLoading} className="w-[min(27rem,47vh)]" />
-      </div>
-      <div className="absolute bottom-1/4 left-8 flex flex-col gap-4">
-        <span className="flex items-center gap-1 text-xs opacity-50">
-          <HugeiconsIcon icon={ArrowDownRight01Icon} className="size-3.5" />
-          Get started with your library
-        </span>
-        <Button
-          disabled={isLoading}
-          className="w-48"
-          onClick={async () => {
-            const folder = await open({
-              title: "Select Library Folder",
-              multiple: false,
-              directory: true,
-            });
-            if (!folder) return;
+    <main className="relative flex h-dvh flex-col items-center justify-center gap-12">
+      {/* @hiaaryan: Fans open on arrival and sways through the scan. */}
+      <Mark reveal loading={busy} className="w-[min(22rem,38vh)]" />
 
-            setIsLoading(true);
-            setProgress(0);
+      <motion.div
+        {...REVEAL_ON_MOUNT}
+        transition={revealTiming(0.4)}
+        className="flex flex-col items-center gap-1"
+      >
+        <p className="text-2xl">Wora</p>
+        <p className="font-mono text-xs opacity-30">v{version}</p>
+      </motion.div>
 
-            try {
-              await follow([folder], wholePercent(setProgress));
-              // @hiaaryan: Saved only after a scan succeeds, so a failed one is not remembered.
-              await setLibraryFolders([folder]);
-              router.replace("/albums");
-            } catch (error) {
-              // @hiaaryan: Without this the button stays disabled and setup cannot be retried.
-              log(`Setup failed: ${error}`, "error");
-            } finally {
-              setIsLoading(false);
-            }
-          }}
-        >
-          <AnimatePresence mode="wait">
-            <motion.span
-              key={isLoading ? "loading" : "default"}
-              transition={{
-                type: "spring",
-                duration: 0.5,
-                bounce: 0.1,
-              }}
-              initial={{
-                opacity: 0,
-                y: -10,
-                scale: 0.95,
-              }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 10, scale: 0.95 }}
-            >
-              <HugeiconsIcon
-                icon={isLoading ? Loading03Icon : FolderMusicIcon}
-                className={cn("size-4", isLoading && "animate-spin")}
-              />
-            </motion.span>
-          </AnimatePresence>
-          <span>Select Library Folder</span>
-        </Button>
-      </div>
-      <AnimatePresence>
-        {isLoading ? (
-          <Syncing value={progress} className="absolute bottom-6 left-8" />
-        ) : null}
-      </AnimatePresence>
-      <div className="absolute right-8 bottom-6 flex items-center gap-2">
-        <Mark className="w-4.5" />
-        <span suppressHydrationWarning className="text-xs opacity-50">
-          Wora. Copyright {YEAR}.
-        </span>
-      </div>
+      {/* @hiaaryan: One height for the button and the scan that takes its place. */}
+      <motion.div
+        {...REVEAL_ON_MOUNT}
+        transition={revealTiming(0.5)}
+        className="flex h-9 items-center"
+      >
+        <AnimatePresence mode="wait" initial={false}>
+          {busy ? (
+            <Syncing key="scan" value={progress} />
+          ) : (
+            <motion.div key="choose" {...BLUR_SWAP}>
+              <Button onClick={choose}>
+                <HugeiconsIcon icon={FolderMusicIcon} className="size-4" />
+                Choose Music Folders
+              </Button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.div>
+
+      <p className="absolute bottom-6 font-mono text-xs opacity-30">
+        {license}
+      </p>
     </main>
   );
 }

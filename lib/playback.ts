@@ -19,22 +19,23 @@ export { useRepeat, useShuffle };
 let source: string[] = [];
 
 // @hiaaryan: The albums queued whole, each by the tracks it brought: how the queue card
-// tells one from songs that only happen to follow one another.
-const albums: { name: string; paths: Set<string> }[] = [];
+// tells one from songs that only happen to follow one another. One with `covers` is a playlist.
+type Queued = { name: string; covers?: string[] };
+const albums: (Queued & { paths: Set<string> })[] = [];
 
 // @hiaaryan: For each place in a queue, the queued album it is part of and where in it.
 // Tracks of one that are no longer side by side, as after a shuffle, are songs again.
 export function albumsIn(paths: string[]) {
   const of = (path: string) => albums.find((album) => album.paths.has(path));
-  const places: ({ name: string; size: number; place: number } | undefined)[] =
-    [];
+  const places: ((Queued & { size: number; place: number }) | undefined)[] = [];
 
   for (let start = 0, end = 1; start < paths.length; start = end, end++) {
     const album = of(paths[start]);
     while (album && of(paths[end]) === album) end++;
 
     for (let at = start; album && end - start > 1 && at < end; at++) {
-      places[at] = { name: album.name, size: end - start, place: at - start };
+      const { name, covers } = album;
+      places[at] = { name, covers, size: end - start, place: at - start };
     }
   }
 
@@ -74,14 +75,15 @@ export async function playFrom(
 }
 
 // @hiaaryan: Joins the end of the queue, and of the list a shuffle is undone to. Named,
-// the tracks went in as that album.
+// the tracks went in as that album, or with `covers` as that playlist.
 export async function enqueue(
   tracks: { path: string | null }[],
   album?: string,
+  covers?: string[],
 ) {
   const paths = tracks.flatMap((track) => track.path ?? []);
 
-  if (album) albums.push({ name: album, paths: new Set(paths) });
+  if (album) albums.push({ name: album, covers, paths: new Set(paths) });
   source.push(...paths);
   await commands.append(paths);
   await emit("queue-change");

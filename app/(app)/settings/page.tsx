@@ -10,6 +10,7 @@ import { useState } from "react";
 
 import { CHIP, PageHeader } from "@/components/layout/page-header";
 import { LABEL } from "@/components/ui/axis";
+import { Mark } from "@/components/ui/mark";
 import { Syncing } from "@/components/ui/progress";
 import {
   countSongsUnder,
@@ -21,8 +22,9 @@ import { log } from "@/lib/logger";
 import { REVEAL_ON_MOUNT, revealTiming } from "@/lib/motion";
 import { wholePercent } from "@/lib/progress";
 import { follow, reachable } from "@/lib/scan";
-import { cn } from "@/lib/utils";
-import { version } from "@/package.json";
+import { useSystem } from "@/lib/system";
+import { basename, cn } from "@/lib/utils";
+import { author, license, version } from "@/package.json";
 
 // @hiaaryan: Each folder with how much of the library it holds, and whether it is there now.
 const load = async () =>
@@ -38,8 +40,6 @@ type Folder = Awaited<ReturnType<typeof load>>[number];
 
 // @hiaaryan: Hoisted, so what has not loaded is the same array every render.
 const NONE: Folder[] = [];
-
-const SEPARATOR = /[\\/]/;
 
 // @hiaaryan: Where music is read from: any number of folders, added and taken away here.
 function Folders() {
@@ -108,9 +108,7 @@ function Folders() {
               />
 
               <div className="w-full overflow-hidden mask-r-from-70%">
-                <p className="text-xs text-nowrap">
-                  {path.split(SEPARATOR).findLast(Boolean)}
-                </p>
+                <p className="text-xs text-nowrap">{basename(path)}</p>
                 <p className="mt-1 text-xs text-nowrap opacity-50">{path}</p>
               </div>
 
@@ -142,12 +140,49 @@ function Folders() {
   );
 }
 
-// @hiaaryan: A section for each thing that can be set, one under another.
+// @hiaaryan: The mark, over what this copy of wora is.
+function About() {
+  const os = useSystem();
+  const facts = { License: license, Credits: author };
+
+  return (
+    <motion.aside
+      {...REVEAL_ON_MOUNT}
+      transition={revealTiming()}
+      className="sticky top-15 flex w-2/5 shrink-0 flex-col items-center gap-12"
+    >
+      <Mark className="w-[min(20rem,35vh)]" />
+      <div className="flex flex-col items-center gap-1">
+        <p className="text-2xl">Wora</p>
+        <p className="font-mono text-xs opacity-30">v{version}</p>
+        <p className="font-mono text-xs opacity-30">{os}</p>
+      </div>
+
+      <dl className="flex gap-16">
+        {Object.entries(facts).map(([name, value]) => (
+          <div key={name} className="flex flex-col items-center gap-1">
+            <dt className={cn(LABEL, "text-foreground/30")}>{name}</dt>
+            <dd className="text-xs">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </motion.aside>
+  );
+}
+
+// @hiaaryan: What wora is on the left, and a section for each thing that can be set on the
+// right, one under another.
 export default function Settings() {
   return (
     <div className="flex w-full flex-col gap-12">
-      <PageHeader title="Settings" subtitle={`Wora ${version}`} />
-      <Folders />
+      <PageHeader title="Settings" subtitle="Library and about" />
+
+      <div className="flex items-start gap-16">
+        <About />
+        <div className="flex min-w-0 grow flex-col gap-12">
+          <Folders />
+        </div>
+      </div>
     </div>
   );
 }

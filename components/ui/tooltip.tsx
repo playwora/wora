@@ -4,9 +4,9 @@ import { Tooltip as TooltipBase } from "@base-ui/react/tooltip";
 
 import { cn } from "@/lib/utils";
 
-const Tooltip = TooltipBase.Root;
+export const Tooltip = TooltipBase.Root;
 
-function TooltipTrigger(
+export function TooltipTrigger(
   props: React.ComponentProps<typeof TooltipBase.Trigger>,
 ) {
   return (
@@ -19,7 +19,7 @@ function TooltipTrigger(
 }
 
 // @hiaaryan: Base UI splits Radix's `Content`: placement goes to `Positioner`, styling to `Popup`.
-function TooltipContent({
+export function TooltipContent({
   className,
   side,
   sideOffset,
@@ -43,5 +43,3 @@ function TooltipContent({
     </TooltipBase.Portal>
   );
 }
-
-export { Tooltip, TooltipContent, TooltipTrigger };
