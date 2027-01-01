@@ -8,7 +8,8 @@ import { log } from "@/lib/logger";
 let connection: Promise<Database> | null = null;
 
 function getDb(): Promise<Database> {
-  connection ??= Database.load("sqlite:wora.db");
+  // @hiaaryan: Not wora.db: the Electron app left one of that name in this same folder.
+  connection ??= Database.load("sqlite:library.db");
   return connection;
 }
 

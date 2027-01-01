@@ -4,7 +4,7 @@ export default defineConfig({
   schema: "./lib/db/schema",
   dialect: "sqlite",
   dbCredentials: {
-    url: "sqlite:wora.db",
+    url: "sqlite:library.db",
   },
   out: "./lib/db/migrations",
 });

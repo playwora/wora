@@ -14,26 +14,30 @@ jobs:
     outputs:
       tag: ${{ steps.read.outputs.tag }}
       fresh: ${{ steps.read.outputs.fresh }}
+      notes: ${{ steps.read.outputs.notes }}
     steps:
       - uses: actions/checkout@v4
       # @hiaaryan: A release leaves its tag behind, so a version with no tag is a new one.
       - id: read
         run: |
-          tag="v$(jq -r .version package.json)"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          git ls-remote --exit-code --tags origin "refs/tags/$tag" ||
+          version="$(jq -r .version package.json)"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          git ls-remote --exit-code --tags origin "refs/tags/v$version" ||
             echo "fresh=true" >> "$GITHUB_OUTPUT"
+          # @hiaaryan: The release's description is that version's section of the changelog.
+          {
+            echo "notes<<END_OF_NOTES"
+            awk -v at="## $version" '$0 == at { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md
+            echo "END_OF_NOTES"
+          } >> "$GITHUB_OUTPUT"
 
   build:
     needs: version
     if: needs.version.outputs.fresh == 'true' || github.event_name == 'workflow_dispatch'
     permissions:
       contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-22.04, windows-latest]
-    runs-on: ${{ matrix.os }}
+    # @hiaaryan: Apple silicon only for now. Windows and Linux come back as runners here.
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -43,12 +47,6 @@ jobs:
         with:
           bun-version: 1.3.0
       - uses: dtolnay/rust-toolchain@stable
-      # @hiaaryan: Tauri's own list, then ALSA for cpal and D-Bus for the media keys.
-      - if: matrix.os == 'ubuntu-22.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
-            patchelf xdg-utils libasound2-dev libdbus-1-dev
       - run: bun install --frozen-lockfile
         env:
           HUGEICONS_KEY: ${{ secrets.HUGEICONS_KEY }}
@@ -61,4 +59,5 @@ jobs:
         with:
           tagName: ${{ needs.version.outputs.tag }}
           releaseName: Wora ${{ needs.version.outputs.tag }}
+          releaseBody: ${{ needs.version.outputs.notes }}
           releaseDraft: false
